@@ -15,11 +15,7 @@
       <q-tab name="rights" label="Rights" />
       <q-tab name="lyrics" label="Lyrics" />
       <q-tab name="coherence" label="Coherence" />
-      <q-tab
-        v-if="compositionMode === 'timeline'"
-        name="timeline"
-        label="Timeline"
-      />
+      <q-tab v-if="compositionMode === 'timeline'" name="timeline" label="Timeline" />
       <q-tab v-for="id in BAND_SLOT_IDS" :key="id" :name="id" :label="labelFor(id)" />
       <q-tab name="prompt" label="Prompt" />
     </q-tabs>
@@ -30,7 +26,14 @@
       <q-tab-panel name="song" class="q-pa-none">
         <div class="mt-knob-row">
           <PresetBar kind="song" label="Song preset" />
-          <q-input v-model="pattern.name" filled dark dense label="Pattern name" />
+          <HistoryInput
+            v-model="pattern.name"
+            :field="FIELD_NAME"
+            filled
+            dark
+            dense
+            label="Pattern name"
+          />
           <q-btn-toggle
             v-model="compositionMode"
             spread
@@ -42,16 +45,42 @@
             :options="compositionOptions"
             class="composition-toggle"
           />
-          <q-input v-model="pattern.song.genre" filled dark dense label="Genre" />
-          <q-input v-model="pattern.song.mood" filled dark dense label="Mood" />
+          <HistoryInput
+            v-model="pattern.song.genre"
+            :field="FIELD_GENRE"
+            filled
+            dark
+            dense
+            label="Genre"
+          />
+          <HistoryInput
+            v-model="pattern.song.mood"
+            :field="FIELD_MOOD"
+            filled
+            dark
+            dense
+            label="Mood"
+          />
           <div class="band-meter-row">
             <div>
               <div class="mt-label">BPM {{ pattern.song.bpm }}</div>
-              <q-slider v-model="pattern.song.bpm" :min="60" :max="180" color="primary" label />
+              <q-slider
+                v-model="pattern.song.bpm"
+                :min="60"
+                :max="180"
+                color="primary"
+                label
+              />
             </div>
             <div>
               <div class="mt-label">Energy {{ pattern.song.energy }}</div>
-              <q-slider v-model="pattern.song.energy" :min="0" :max="100" color="primary" label />
+              <q-slider
+                v-model="pattern.song.energy"
+                :min="0"
+                :max="100"
+                color="primary"
+                label
+              />
             </div>
           </div>
           <div class="band-meter-row">
@@ -81,16 +110,18 @@
             dense
             label="Language"
           />
-          <q-input
+          <HistoryInput
             v-model="pattern.song.soundscape"
+            :field="FIELD_SOUNDSCAPE"
             filled
             dark
             dense
             label="Soundscape (optional)"
             hint="e.g. rain falling, spacious reverb, city nightlife"
           />
-          <q-input
+          <HistoryInput
             v-model="pattern.song.productionQuality"
+            :field="FIELD_PRODUCTION"
             filled
             dark
             dense
@@ -98,8 +129,9 @@
             hint="e.g. clean mix, vintage recording, raw demo feel"
           />
           <div class="band-auto-field">
-            <q-input
+            <HistoryInput
               v-model="structureText"
+              :field="FIELD_STRUCTURE"
               class="col-grow"
               filled
               dark
@@ -119,14 +151,14 @@
               :model-value="!!pattern.song.auto?.structure"
               color="primary"
               dense
-              label="Auto"
-              :disable="compositionMode === 'timeline'"
+              label="Auto" :disable="compositionMode === 'timeline'"
               @update:model-value="setAuto('structure', $event)"
             />
           </div>
           <div class="band-auto-field">
-            <q-input
+            <HistoryInput
               v-model="pattern.song.durationHint"
+              :field="FIELD_DURATION"
               class="col-grow"
               filled
               dark
@@ -145,27 +177,32 @@
               :model-value="!!pattern.song.auto?.durationHint"
               color="primary"
               dense
-              label="Auto"
-              :disable="pattern.lyriaMode !== 'full'"
+              label="Auto" :disable="pattern.lyriaMode !== 'full'"
               @update:model-value="setAuto('durationHint', $event)"
             />
           </div>
-          <q-toggle v-model="pattern.song.instrumental" color="primary" label="Instrumental only" />
+          <q-toggle
+            v-model="pattern.song.instrumental"
+            color="primary"
+            label="Instrumental only"
+          />
         </div>
       </q-tab-panel>
 
       <q-tab-panel name="rights" class="q-pa-none">
         <div class="mt-knob-row">
-          <q-input
+          <HistoryInput
             v-model="rights.composers"
+            :field="FIELD_COMPOSERS"
             filled
             dark
             dense
             label="Composer(s)"
             hint="e.g. A. Name; B. Name"
           />
-          <q-input
+          <HistoryInput
             v-model="rights.lyricists"
+            :field="FIELD_LYRICISTS"
             filled
             dark
             dense
@@ -173,15 +210,17 @@
             hint="Leave blank if same as composer"
           />
           <div class="band-meter-row">
-            <q-input
+            <HistoryInput
               v-model="rights.copyrightHolder"
+              :field="FIELD_HOLDER"
               filled
               dark
               dense
               label="Copyright holder"
             />
-            <q-input
+            <HistoryInput
               v-model="rights.copyrightYear"
+              :field="FIELD_YEAR"
               filled
               dark
               dense
@@ -198,15 +237,20 @@
             label="Primary license"
             hint="Default CC BY-SA 4.0 — applies to this creative work"
           />
-          <q-input
+          <HistoryInput
             v-if="primaryIsCustom"
             v-model="rights.licensePrimary"
+            :field="FIELD_LICENSE_PRIMARY"
             filled
             dark
             dense
             label="Custom primary SPDX / license id"
           />
-          <q-toggle v-model="dualLicense" color="primary" label="Dual license" />
+          <q-toggle
+            v-model="dualLicense"
+            color="primary"
+            label="Dual license"
+          />
           <div class="mt-label text-grey-5">{{ dualLicenseHint }}</div>
           <q-select
             v-if="dualLicense"
@@ -218,9 +262,10 @@
             label="Secondary license"
             hint="Downstream may comply with either primary or secondary"
           />
-          <q-input
+          <HistoryInput
             v-if="dualLicense && secondaryIsCustom"
             v-model="rights.licenseSecondary"
+            :field="FIELD_LICENSE_SECONDARY"
             filled
             dark
             dense
@@ -237,8 +282,9 @@
             :options="madeByOptions"
             class="composition-toggle"
           />
-          <q-input
+          <HistoryInput
             v-model="rights.notice"
+            :field="FIELD_NOTICE"
             filled
             dark
             dense
@@ -275,6 +321,23 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import HistoryInput from '@/components/HistoryInput.vue';
+import {
+  FIELD_COMPOSERS,
+  FIELD_DURATION,
+  FIELD_GENRE,
+  FIELD_HOLDER,
+  FIELD_LICENSE_PRIMARY,
+  FIELD_LICENSE_SECONDARY,
+  FIELD_LYRICISTS,
+  FIELD_MOOD,
+  FIELD_NAME,
+  FIELD_NOTICE,
+  FIELD_PRODUCTION,
+  FIELD_SOUNDSCAPE,
+  FIELD_STRUCTURE,
+  FIELD_YEAR,
+} from '@/models/fieldHistory';
 import { storeToRefs } from 'pinia';
 import {
   CUSTOM_LICENSE_OPTION,
@@ -306,8 +369,7 @@ const { pattern } = storeToRefs(patternStore);
 
 const languages = [...LYRIA_LANGUAGES];
 const licenseSelectOptions = [...LICENSE_SELECT_OPTIONS];
-const dualLicenseHint =
-  'When on, the work is dual-licensed — downstream may use either license.';
+const dualLicenseHint = 'When on, the work is dual-licensed — downstream may use either license.';
 const madeByOptions: { label: string; value: SongMadeBy }[] = [
   { label: 'Human', value: 'human' },
   { label: 'AI', value: 'ai' },
@@ -363,12 +425,8 @@ const secondaryLicenseSelect = computed({
   },
 });
 
-const primaryIsCustom = computed(
-  () => primaryLicenseSelect.value === CUSTOM_LICENSE_OPTION,
-);
-const secondaryIsCustom = computed(
-  () => secondaryLicenseSelect.value === CUSTOM_LICENSE_OPTION,
-);
+const primaryIsCustom = computed(() => primaryLicenseSelect.value === CUSTOM_LICENSE_OPTION);
+const secondaryIsCustom = computed(() => secondaryLicenseSelect.value === CUSTOM_LICENSE_OPTION);
 
 const compositionOptions = [
   { label: 'Sections', value: 'sections' },
@@ -402,10 +460,7 @@ watch(
     const derived = structureFromTimeline(timeline);
     if (!derived.length) return;
     const prev = pattern.value.song.structure;
-    if (
-      prev.length === derived.length &&
-      prev.every((tag, i) => tag === derived[i])
-    ) {
+    if (prev.length === derived.length && prev.every((tag, i) => tag === derived[i])) {
       return;
     }
     pattern.value.song.structure = derived;

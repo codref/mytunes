@@ -1,17 +1,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  shell,
-  type IpcMainInvokeEvent,
-} from 'electron';
-import type { AssistantChatRequest, AssistantConversation, AssistantEvent } from '../../src/models/assistant';
+import { BrowserWindow, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
+import type {
+  AssistantChatRequest,
+  AssistantConversation,
+  AssistantEvent,
+} from '../../src/models/assistant';
 import { estimateMusicCost } from '../../src/models/budget';
 import type { Pattern } from '../../src/models/pattern';
 import type { StudioPreset } from '../../src/models/presets';
 import type { AppSettingsUpdate } from '../../src/models/settings';
+import type { Album } from '../../src/models/album';
 import type { AppSession, Song } from '../../src/models/song';
 import { runAssistantTurn } from './assistantAgent';
 import {
@@ -20,12 +19,7 @@ import {
   loadConversation,
   saveConversation,
 } from './assistantConversations';
-import {
-  appendLedger,
-  checkBudget,
-  getBudgetSnapshot,
-  setBudgetLimits,
-} from './budgetLedger';
+import { appendLedger, checkBudget, getBudgetSnapshot, setBudgetLimits } from './budgetLedger';
 import { getBackendStatus, loadEnvFile } from './env';
 import {
   cloneGenerationToSong,
@@ -34,6 +28,7 @@ import {
   listPatterns,
   loadGenerations,
   patchGeneration,
+  setGenerationFrozen,
   saveGeneration,
   savePattern,
   deletePattern,
@@ -59,23 +54,41 @@ import {
   refineWithFlash,
   writeLyricsWithFlash,
 } from './promptCompiler';
+import { getPatternDefaults, toPublicSettings, updateSettings } from './settingsStore';
+import { deletePreset, findPresetDuplicate, listPresets, savePreset } from './presetStore';
 import {
-  getPatternDefaults,
-  toPublicSettings,
-  updateSettings,
-} from './settingsStore';
+  addAlbumImage,
+  deleteAlbum,
+  listAlbums,
+  loadAlbum,
+  removeAlbumImage,
+  saveAlbum,
+} from './albumStore';
 import {
-  deletePreset,
-  findPresetDuplicate,
-  listPresets,
-  savePreset,
-} from './presetStore';
+  defaultAlbumExportFilename,
+  exportAlbumZip,
+} from './albumArchive';
 import {
+  attachAlbumCoverUrl,
   attachCoverUrl,
   copyCover,
+  deleteAlbumCover,
   deleteCover,
+  writeAlbumCoverJpeg,
   writeCoverJpeg,
 } from './coverStore';
+import {
+  copyFieldHistory,
+  deleteFieldHistory,
+  loadFieldHistory,
+  saveFieldHistory,
+} from './fieldHistoryStore';
+import {
+  copyVersionLayout,
+  deleteVersionLayout,
+  loadVersionLayout,
+  saveVersionLayout,
+} from './versionLayoutStore';
 import {
   deleteSong,
   ensureSongForPattern,
@@ -146,11 +159,29 @@ const channels = [
   'mytunes:songs:save',
   'mytunes:songs:load',
   'mytunes:songs:delete',
+  'mytunes:generations:setFrozen',
+  'mytunes:fieldHistory:load',
+  'mytunes:fieldHistory:save',
+  'mytunes:fieldHistory:delete',
+  'mytunes:fieldHistory:copy',
+  'mytunes:versionLayout:load',
+  'mytunes:versionLayout:save',
+  'mytunes:versionLayout:delete',
+  'mytunes:versionLayout:copy',
   'mytunes:songs:setCover',
   'mytunes:songs:clearCover',
   'mytunes:songs:copyCover',
   'mytunes:songs:exportTune',
   'mytunes:songs:importTune',
+  'mytunes:albums:list',
+  'mytunes:albums:save',
+  'mytunes:albums:load',
+  'mytunes:albums:delete',
+  'mytunes:albums:setCover',
+  'mytunes:albums:clearCover',
+  'mytunes:albums:addImage',
+  'mytunes:albums:removeImage',
+  'mytunes:albums:exportZip',
   'mytunes:presets:list',
   'mytunes:presets:save',
   'mytunes:presets:delete',
@@ -359,7 +390,9 @@ export function registerIpcHandlers(): void {
         ? scoreLyricOverlap(sourceLyrics, split.lyrics)
         : existing?.lyricsMatchScore;
       const lyricsMismatch =
-        sourceLyrics && lyricsMatchScore != null ? lyricsMatchScore < 0.08 : existing?.lyricsMismatch;
+        sourceLyrics && lyricsMatchScore != null
+          ? lyricsMatchScore < 0.08
+          : existing?.lyricsMismatch;
 
       let generation = existing;
       if (existing) {
@@ -466,9 +499,7 @@ export function registerIpcHandlers(): void {
         ...(lyria.lyricsText ? { lyricsText: lyria.lyricsText } : {}),
         ...(lyria.arrangementNotes ? { arrangementNotes: lyria.arrangementNotes } : {}),
         ...(lyria.captionCues?.length ? { captionCues: lyria.captionCues } : {}),
-        ...(lyria.lyricsMatchScore != null
-          ? { lyricsMatchScore: lyria.lyricsMatchScore }
-          : {}),
+        ...(lyria.lyricsMatchScore != null ? { lyricsMatchScore: lyria.lyricsMatchScore } : {}),
         ...(lyria.lyricsMismatch != null ? { lyricsMismatch: lyria.lyricsMismatch } : {}),
       });
       song.activeGenerationId = generation.id;
@@ -627,6 +658,27 @@ export function registerIpcHandlers(): void {
     return song;
   });
   handle('mytunes:songs:delete', (_e, id) => deleteSong(String(id)));
+  handle('mytunes:generations:setFrozen', (_e, id, frozen) =>
+    setGenerationFrozen(asIpcString(id), Boolean(frozen)),
+  );
+  handle('mytunes:fieldHistory:load', (_e, id) => loadFieldHistory(asIpcString(id)));
+  handle('mytunes:fieldHistory:save', (_e, raw) => saveFieldHistory(raw));
+  handle('mytunes:fieldHistory:delete', (_e, id) => {
+    deleteFieldHistory(asIpcString(id));
+    return { ok: true as const };
+  });
+  handle('mytunes:fieldHistory:copy', (_e, fromRaw, toRaw) =>
+    copyFieldHistory(asIpcString(fromRaw), asIpcString(toRaw)),
+  );
+  handle('mytunes:versionLayout:load', (_e, id) => loadVersionLayout(asIpcString(id)));
+  handle('mytunes:versionLayout:save', (_e, raw) => saveVersionLayout(raw));
+  handle('mytunes:versionLayout:delete', (_e, id) => {
+    deleteVersionLayout(asIpcString(id));
+    return { ok: true as const };
+  });
+  handle('mytunes:versionLayout:copy', (_e, fromRaw, toRaw) =>
+    copyVersionLayout(asIpcString(fromRaw), asIpcString(toRaw)),
+  );
 
   handle('mytunes:songs:setCover', (_e, songIdRaw, jpegBase64) => {
     const songId = asIpcString(songIdRaw);
@@ -643,6 +695,58 @@ export function registerIpcHandlers(): void {
     deleteCover(songId);
     delete song.coverFileUrl;
     return song;
+  });
+
+  handle('mytunes:albums:list', () => listAlbums());
+  handle('mytunes:albums:load', (_e, id) => loadAlbum(asIpcString(id)));
+  handle('mytunes:albums:save', (_e, raw) => saveAlbum(raw as Album));
+  handle('mytunes:albums:delete', (_e, id) => deleteAlbum(asIpcString(id)));
+  handle('mytunes:albums:setCover', (_e, albumIdRaw, jpegBase64) => {
+    const albumId = asIpcString(albumIdRaw);
+    const album = loadAlbum(albumId);
+    if (!album) throw new Error('Album not found');
+    writeAlbumCoverJpeg(albumId, asIpcString(jpegBase64));
+    return attachAlbumCoverUrl(album);
+  });
+  handle('mytunes:albums:clearCover', (_e, albumIdRaw) => {
+    const albumId = asIpcString(albumIdRaw);
+    const album = loadAlbum(albumId);
+    if (!album) throw new Error('Album not found');
+    deleteAlbumCover(albumId);
+    delete album.coverFileUrl;
+    return album;
+  });
+  handle('mytunes:albums:addImage', (_e, albumIdRaw, jpegBase64, nameHintRaw) => {
+    const albumId = asIpcString(albumIdRaw);
+    const nameHint =
+      typeof nameHintRaw === 'string' && nameHintRaw.trim() ? nameHintRaw.trim() : undefined;
+    return addAlbumImage(albumId, asIpcString(jpegBase64), nameHint);
+  });
+  handle('mytunes:albums:removeImage', (_e, albumIdRaw, imageIdRaw) => {
+    return removeAlbumImage(asIpcString(albumIdRaw), asIpcString(imageIdRaw));
+  });
+  handle('mytunes:albums:exportZip', async (event, albumIdRaw) => {
+    const albumId = asIpcString(albumIdRaw);
+    const album = loadAlbum(albumId);
+    if (!album) throw new Error('Album not found');
+    const win = BrowserWindow.fromWebContents(event.sender);
+    const saveOpts = {
+      title: 'Export album ZIP',
+      defaultPath: defaultAlbumExportFilename(album.title),
+      filters: [{ name: 'ZIP archive', extensions: ['zip'] }],
+    };
+    const result = win
+      ? await dialog.showSaveDialog(win, saveOpts)
+      : await dialog.showSaveDialog(saveOpts);
+    if (result.canceled || !result.filePath) {
+      return { canceled: true as const };
+    }
+    let dest = result.filePath;
+    if (!dest.toLowerCase().endsWith('.zip')) {
+      dest = `${dest}.zip`;
+    }
+    const exported = await exportAlbumZip(albumId, dest);
+    return { canceled: false as const, ...exported };
   });
 
   handle('mytunes:songs:copyCover', (_e, fromRaw, toRaw) => {

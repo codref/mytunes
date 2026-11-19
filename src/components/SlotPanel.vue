@@ -17,34 +17,33 @@
             :model-value="value"
             :min="0"
             :max="100"
-            color="primary"
-            :disable="!slot.enabled"
+            color="primary" :disable="!slot.enabled"
             label
             @update:model-value="(v) => patternStore.setSlotKnob(slotId, key, Number(v))"
           />
         </div>
-        <q-input
+        <HistoryInput
           v-else
           :model-value="String(value)"
+          :field="fieldSlotKnob(slotId, String(key))"
           filled
           dark
           dense
-          :label="String(key)"
-          :disable="!slot.enabled"
-          @update:model-value="(v) => patternStore.setSlotKnob(slotId, key, String(v ?? ''))"
+          :label="String(key)" :disable="!slot.enabled"
+          @update:model-value="(v) => patternStore.setSlotKnob(slotId, String(key), v)"
         />
       </template>
 
-      <q-input
+      <HistoryInput
         :model-value="slot.notes"
+        :field="fieldSlotNotes(slotId)"
         filled
         dark
         dense
         type="textarea"
         autogrow
-        label="Free-text notes"
-        :disable="!slot.enabled"
-        @update:model-value="(v) => patternStore.setSlotNotes(slotId, String(v ?? ''))"
+        label="Free-text notes" :disable="!slot.enabled"
+        @update:model-value="(v) => patternStore.setSlotNotes(slotId, v)"
       />
     </template>
   </div>
@@ -52,8 +51,10 @@
 
 <script setup lang="ts">
 import { computed } from 'vue';
+import HistoryInput from '@/components/HistoryInput.vue';
 import PresetBar from '@/components/PresetBar.vue';
 import VocalsPanel from '@/components/VocalsPanel.vue';
+import { fieldSlotKnob, fieldSlotNotes } from '@/models/fieldHistory';
 import { getSlot, type BandSlotId } from '@/models/pattern';
 import { usePatternStore } from '@/stores/pattern';
 

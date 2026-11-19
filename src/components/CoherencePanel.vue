@@ -94,13 +94,16 @@ import {
   type CoherenceFinding,
   type CoherenceSeverity,
 } from '@/models/coherence';
+import { FIELD_LYRICS } from '@/models/fieldHistory';
 import { useBudgetStore } from '@/stores/budget';
+import { useFieldHistoryStore } from '@/stores/fieldHistory';
 import { useLibraryStore } from '@/stores/library';
 import { usePatternStore } from '@/stores/pattern';
 
 const $q = useQuasar();
 const library = useLibraryStore();
 const patternStore = usePatternStore();
+const fieldHistory = useFieldHistoryStore();
 const budgetStore = useBudgetStore();
 const { currentGeneration } = storeToRefs(library);
 const { pattern, busy } = storeToRefs(patternStore);
@@ -133,6 +136,7 @@ function formatTime(iso: string) {
 }
 
 function adoptLyrics(text: string) {
+  fieldHistory.record(FIELD_LYRICS, pattern.value.lyrics.text, text, 'edit');
   pattern.value.lyrics = { text, source: 'generated' };
   $q.notify({ type: 'positive', message: 'Adopted returned lyrics into the Lyrics tab.' });
 }

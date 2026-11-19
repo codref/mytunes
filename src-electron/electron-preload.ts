@@ -5,7 +5,10 @@ import type { MytunesApi } from '../src/models/api';
 import type { Pattern } from '../src/models/pattern';
 import type { StudioPreset } from '../src/models/presets';
 import type { AppSettingsUpdate } from '../src/models/settings';
+import type { SongFieldHistory } from '../src/models/fieldHistory';
+import type { Album } from '../src/models/album';
 import type { AppSession, Song } from '../src/models/song';
+import type { SongVersionLayout } from '../src/models/versionLayout';
 import type { VideoExportOptions } from '../src/models/videoExport';
 
 /** Strip Vue reactive proxies so Electron structured clone succeeds. */
@@ -37,6 +40,8 @@ const mytunes: MytunesApi = {
     ipcRenderer.invoke('mytunes:generations:list', filter ? cloneForIpc(filter) : undefined),
   patchGeneration: (id, patch) =>
     ipcRenderer.invoke('mytunes:generations:patch', id, cloneForIpc(patch)),
+  setGenerationFrozen: (id, frozen) =>
+    ipcRenderer.invoke('mytunes:generations:setFrozen', id, frozen),
   forkGeneration: (generationId, name) =>
     ipcRenderer.invoke('mytunes:generations:fork', generationId, name),
   exportVideo: (generationId, options?: Partial<VideoExportOptions>) =>
@@ -65,6 +70,30 @@ const mytunes: MytunesApi = {
   saveSong: (song: Song) => ipcRenderer.invoke('mytunes:songs:save', cloneForIpc(song)),
   loadSong: (id) => ipcRenderer.invoke('mytunes:songs:load', id),
   deleteSong: (id) => ipcRenderer.invoke('mytunes:songs:delete', id),
+  listAlbums: () => ipcRenderer.invoke('mytunes:albums:list'),
+  saveAlbum: (album: Album) => ipcRenderer.invoke('mytunes:albums:save', cloneForIpc(album)),
+  loadAlbum: (id) => ipcRenderer.invoke('mytunes:albums:load', id),
+  deleteAlbum: (id) => ipcRenderer.invoke('mytunes:albums:delete', id),
+  setAlbumCover: (albumId, jpegBase64) =>
+    ipcRenderer.invoke('mytunes:albums:setCover', albumId, jpegBase64),
+  clearAlbumCover: (albumId) => ipcRenderer.invoke('mytunes:albums:clearCover', albumId),
+  addAlbumImage: (albumId, jpegBase64, nameHint) =>
+    ipcRenderer.invoke('mytunes:albums:addImage', albumId, jpegBase64, nameHint),
+  removeAlbumImage: (albumId, imageId) =>
+    ipcRenderer.invoke('mytunes:albums:removeImage', albumId, imageId),
+  exportAlbumZip: (albumId) => ipcRenderer.invoke('mytunes:albums:exportZip', albumId),
+  loadFieldHistory: (songId) => ipcRenderer.invoke('mytunes:fieldHistory:load', songId),
+  saveFieldHistory: (history: SongFieldHistory) =>
+    ipcRenderer.invoke('mytunes:fieldHistory:save', cloneForIpc(history)),
+  deleteFieldHistory: (songId) => ipcRenderer.invoke('mytunes:fieldHistory:delete', songId),
+  copyFieldHistory: (fromSongId, toSongId) =>
+    ipcRenderer.invoke('mytunes:fieldHistory:copy', fromSongId, toSongId),
+  loadVersionLayout: (songId) => ipcRenderer.invoke('mytunes:versionLayout:load', songId),
+  saveVersionLayout: (layout: SongVersionLayout) =>
+    ipcRenderer.invoke('mytunes:versionLayout:save', cloneForIpc(layout)),
+  deleteVersionLayout: (songId) => ipcRenderer.invoke('mytunes:versionLayout:delete', songId),
+  copyVersionLayout: (fromSongId, toSongId) =>
+    ipcRenderer.invoke('mytunes:versionLayout:copy', fromSongId, toSongId),
   setSongCover: (songId, jpegBase64) =>
     ipcRenderer.invoke('mytunes:songs:setCover', songId, jpegBase64),
   clearSongCover: (songId) => ipcRenderer.invoke('mytunes:songs:clearCover', songId),

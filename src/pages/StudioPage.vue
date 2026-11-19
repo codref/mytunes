@@ -1,140 +1,131 @@
 <template>
   <q-page class="studio q-pa-md">
-    <div class="row q-col-gutter-md studio-grid">
-      <div class="col-12 col-md-8">
-        <div class="mt-panel q-pa-md">
-          <div class="studio-toolbar q-mb-md row items-center no-wrap">
-            <div class="studio-toolbar__files row items-center">
-              <q-btn flat dense color="grey-4" label="New song" @click="onNewSong" />
-              <q-btn
-                flat
-                dense
-                color="grey-4"
-                :label="isDirty ? 'Save*' : 'Save'"
-                :loading="saving"
-                @click="onSave"
-              />
-              <q-btn flat dense color="grey-5" label="Save as…" :disable="saving" @click="onSaveAs" />
-              <q-btn
-                flat
-                dense
-                color="grey-5"
-                label="Export .tune…"
-                :disable="saving || exportingTune"
-                :loading="exportingTune"
-                @click="onExportTune"
-              />
-              <q-btn-dropdown flat dense color="grey-4" label="Open">
-                <q-list dense dark style="min-width: 220px">
-                  <q-item clickable v-close-popup :disable="importingTune" @click="onImportTune">
-                    <q-item-section>
-                      <q-item-label>Load .tune…</q-item-label>
-                      <q-item-label caption>Import archive into library</q-item-label>
-                    </q-item-section>
-                  </q-item>
-                  <q-separator dark />
-                  <q-item v-if="!songs.length">
-                    <q-item-section>No saved songs</q-item-section>
-                  </q-item>
-                  <q-item
-                    v-for="s in songs"
-                    :key="s.id"
-                    clickable
-                    v-close-popup
-                    :active="activeSong?.id === s.id"
-                    @click="onOpen(s.id)"
-                  >
-                    <q-item-section>
-                      <q-item-label>{{ s.name }}</q-item-label>
-                      <q-item-label caption>{{ formatTime(s.updatedAt) }}</q-item-label>
-                    </q-item-section>
-                  </q-item>
-                </q-list>
-              </q-btn-dropdown>
-            </div>
-            <q-space />
-            <q-btn-dropdown
-              split
-              color="primary"
-              text-color="dark"
-              unelevated
-              no-wrap
-              :loading="generating"
-              :disable="hardBlocked"
-              :label="generateLabel"
-              content-class="bg-dark"
-              @click="onGenerate"
-            >
-              <q-list dense dark style="min-width: 280px">
-                <q-item-label header class="text-grey-5">Clip · ~30s</q-item-label>
-                <q-item
-                  v-for="opt in clipModelOptions"
-                  :key="opt.id"
-                  clickable
-                  v-close-popup
-                  :active="mode === 'clip' && selectedLyriaModel === opt.id"
-                  @click="selectLyriaModel(opt)"
-                >
+    <div class="studio-grid">
+      <div class="mt-panel q-pa-md">
+        <div class="studio-toolbar q-mb-md row items-center no-wrap">
+          <div class="studio-toolbar__files row items-center">
+            <q-btn flat dense color="grey-4" label="New song" @click="onNewSong" />
+            <q-btn
+              flat
+              dense
+              color="grey-4"
+              :label="isDirty ? 'Save*' : 'Save'"
+              :loading="saving"
+              @click="onSave"
+            />
+            <q-btn flat dense color="grey-5" label="Save as…" :disable="saving" @click="onSaveAs" />
+            <q-btn
+              flat
+              dense
+              color="grey-5"
+              label="Export .tune…"
+              :disable="saving || exportingTune"
+              :loading="exportingTune"
+              @click="onExportTune"
+            />
+            <q-btn-dropdown flat dense color="grey-4" label="Open">
+              <q-list dense dark style="min-width: 220px">
+                <q-item clickable v-close-popup :disable="importingTune" @click="onImportTune">
                   <q-item-section>
-                    <q-item-label>{{ opt.displayName }}</q-item-label>
-                    <q-item-label caption>{{ opt.id }}</q-item-label>
-                  </q-item-section>
-                  <q-item-section side>
-                    <q-item-label class="text-primary">${{ opt.costUsd.toFixed(2) }}</q-item-label>
+                    <q-item-label>Load .tune…</q-item-label>
+                    <q-item-label caption>Import archive into library</q-item-label>
                   </q-item-section>
                 </q-item>
                 <q-separator dark />
-                <q-item-label header class="text-grey-5">Full song</q-item-label>
-                <q-item
-                  v-for="opt in fullModelOptions"
-                  :key="opt.id"
-                  clickable
-                  v-close-popup
-                  :active="mode === 'full' && selectedLyriaModel === opt.id"
-                  @click="selectLyriaModel(opt)"
-                >
+                <q-item clickable v-close-popup @click="onShowLibrary">
                   <q-item-section>
-                    <q-item-label>{{ opt.displayName }}</q-item-label>
-                    <q-item-label caption>{{ opt.id }}</q-item-label>
-                  </q-item-section>
-                  <q-item-section side>
-                    <q-item-label class="text-primary">${{ opt.costUsd.toFixed(2) }}</q-item-label>
-                  </q-item-section>
-                </q-item>
-                <q-separator dark />
-                <q-item clickable dense @click="refreshLyriaModels(true)">
-                  <q-item-section>
-                    <q-item-label class="text-grey-4">
-                      {{ lyriaModelsLoading ? 'Refreshing…' : 'Refresh Lyria models' }}
-                    </q-item-label>
+                    <q-item-label>Show library</q-item-label>
+                    <q-item-label caption>Browse songs & albums</q-item-label>
                   </q-item-section>
                 </q-item>
               </q-list>
             </q-btn-dropdown>
           </div>
-
-          <q-banner v-if="!musicReady" class="bg-red-10 text-white q-mb-md" dense>
-            <div class="row items-center">
-              <div class="col">
-                Music backend not ready. Open Settings → Music to pick Vertex or Gemini API and add
-                credentials on the Accounts tab.
-              </div>
-              <q-btn flat dense color="white" label="Settings" class="q-ml-sm" @click="ui.openSettings()" />
-            </div>
-          </q-banner>
-          <q-banner v-else-if="hardBlocked" class="bg-red-9 text-white q-mb-md" dense>
-            Budget hard limit reached. Raise limits before generating.
-          </q-banner>
-          <q-banner v-else-if="softWarned" class="bg-amber-9 text-black q-mb-md" dense>
-            Approaching budget limit (80%+). Next {{ mode }} ≈ ${{ nextCost.toFixed(2) }}.
-          </q-banner>
-
-          <BandTabs />
+          <q-space />
+          <q-btn-dropdown
+            split
+            color="primary"
+            text-color="dark"
+            unelevated
+            no-wrap
+            :loading="generating"
+            :disable="hardBlocked"
+            :label="generateLabel"
+            content-class="bg-dark"
+            @click="onGenerate"
+          >
+            <q-list dense dark style="min-width: 280px">
+              <q-item-label header class="text-grey-5">Clip · ~30s</q-item-label>
+              <q-item
+                v-for="opt in clipModelOptions"
+                :key="opt.id"
+                clickable
+                v-close-popup
+                :active="mode === 'clip' && selectedLyriaModel === opt.id"
+                @click="selectLyriaModel(opt)"
+              >
+                <q-item-section>
+                  <q-item-label>{{ opt.displayName }}</q-item-label>
+                  <q-item-label caption>{{ opt.id }}</q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-item-label class="text-primary">${{ opt.costUsd.toFixed(2) }}</q-item-label>
+                </q-item-section>
+              </q-item>
+              <q-separator dark />
+              <q-item-label header class="text-grey-5">Full song</q-item-label>
+              <q-item
+                v-for="opt in fullModelOptions"
+                :key="opt.id"
+                clickable
+                v-close-popup
+                :active="mode === 'full' && selectedLyriaModel === opt.id"
+                @click="selectLyriaModel(opt)"
+              >
+                <q-item-section>
+                  <q-item-label>{{ opt.displayName }}</q-item-label>
+                  <q-item-label caption>{{ opt.id }}</q-item-label>
+                </q-item-section>
+                <q-item-section side>
+                  <q-item-label class="text-primary">${{ opt.costUsd.toFixed(2) }}</q-item-label>
+                </q-item-section>
+              </q-item>
+              <q-separator dark />
+              <q-item clickable dense @click="refreshLyriaModels(true)">
+                <q-item-section>
+                  <q-item-label class="text-grey-4">
+                    {{ lyriaModelsLoading ? 'Refreshing…' : 'Refresh Lyria models' }}
+                  </q-item-label>
+                </q-item-section>
+              </q-item>
+            </q-list>
+          </q-btn-dropdown>
         </div>
-      </div>
 
-      <div class="col-12 col-md-4">
-        <AudioPlayer />
+        <q-banner v-if="!musicReady" class="bg-red-10 text-white q-mb-md" dense>
+          <div class="row items-center">
+            <div class="col">
+              Music backend not ready. Open Settings → Music to pick Vertex or Gemini API and add
+              credentials on the Accounts tab.
+            </div>
+            <q-btn
+              flat
+              dense
+              color="white"
+              label="Settings"
+              class="q-ml-sm"
+              @click="ui.openSettings()"
+            />
+          </div>
+        </q-banner>
+        <q-banner v-else-if="hardBlocked" class="bg-red-9 text-white q-mb-md" dense>
+          Budget hard limit reached. Raise limits before generating.
+        </q-banner>
+        <q-banner v-else-if="softWarned" class="bg-amber-9 text-black q-mb-md" dense>
+          Approaching budget limit (80%+). Next {{ mode }} ≈ ${{ nextCost.toFixed(2) }}.
+        </q-banner>
+
+        <BandTabs />
       </div>
     </div>
   </q-page>
@@ -144,7 +135,6 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
-import AudioPlayer from '@/components/AudioPlayer.vue';
 import BandTabs from '@/components/BandTabs.vue';
 import {
   DEFAULT_LYRIA_CLIP_MODEL,
@@ -165,7 +155,7 @@ const ui = useUiStore();
 
 const { pattern, compiledPrompt, mode } = storeToRefs(patternStore);
 const { musicReady, backend } = storeToRefs(budgetStore);
-const { songs, activeSong, generating, isDirty } = storeToRefs(libraryStore);
+const { generating, isDirty } = storeToRefs(libraryStore);
 
 const saving = ref(false);
 const exportingTune = ref(false);
@@ -193,9 +183,7 @@ async function refreshLyriaModels(force = false): Promise<void> {
   lyriaModelsLoading.value = true;
   try {
     const result = await window.mytunes.listLyriaModels({ force });
-    lyriaModels.value = result.models.length
-      ? result.models
-      : fallbackLyriaModels(result.backend);
+    lyriaModels.value = result.models.length ? result.models : fallbackLyriaModels(result.backend);
   } catch (e) {
     lyriaModels.value = fallbackLyriaModels(backend.value);
     if (force) {
@@ -263,14 +251,6 @@ onMounted(async () => {
   await loadLyriaSelection();
 });
 
-function formatTime(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString();
-  } catch {
-    return iso;
-  }
-}
-
 async function onNewSong() {
   if (isDirty.value) {
     $q.dialog({
@@ -325,17 +305,8 @@ function onSaveAs() {
   });
 }
 
-async function onOpen(id: string) {
-  try {
-    const song = await libraryStore.openSong(id);
-    if (!song) {
-      $q.notify({ type: 'warning', message: 'Song not found' });
-      return;
-    }
-    $q.notify({ type: 'positive', message: `Opened ${song.name}` });
-  } catch (e) {
-    $q.notify({ type: 'negative', message: e instanceof Error ? e.message : String(e) });
-  }
+function onShowLibrary(): void {
+  ui.showLibrary();
 }
 
 async function onExportTune() {
@@ -449,10 +420,6 @@ async function onGenerate() {
 
 .studio-grid {
   max-width: 100%;
-}
-
-/* Flex columns default to min-width:auto and can grow past the panel from wide toolbars/tabs. */
-.studio-grid > [class*='col-'] {
   min-width: 0;
 }
 

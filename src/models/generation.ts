@@ -23,6 +23,10 @@ export interface GenerationRecord {
   captionCues?: CaptionCue[];
   /** User annotation for this take (what worked, what to keep). */
   userNotes?: string;
+  /** When true, this take is a released freeze candidate (album track). */
+  frozen?: boolean;
+  /** ISO timestamp set when frozen; cleared on unfreeze. */
+  frozenAt?: string;
   /** How closely Lyria's returned transcript matches the user lyric sheet (0–1). */
   lyricsMatchScore?: number;
   /** True when user supplied lyrics and overlap is suspiciously low. */

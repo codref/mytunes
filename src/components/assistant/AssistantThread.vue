@@ -80,6 +80,7 @@ import { formatMmSs } from '@/models/timeline';
 import type { TimelineSegment } from '@/models/pattern';
 
 const props = defineProps<{
+  conversationId?: string | null;
   messages: AssistantMessage[];
 }>();
 
@@ -98,23 +99,35 @@ function formatTimelinePreview(value: unknown): string {
     .join(' · ');
 }
 
+async function scrollToBottom(): Promise<void> {
+  await nextTick();
+  const el = threadEl.value;
+  if (!el) return;
+  el.scrollTop = el.scrollHeight;
+  // Second pass after layout (autogrow bubbles / fonts).
+  requestAnimationFrame(() => {
+    if (threadEl.value) threadEl.value.scrollTop = threadEl.value.scrollHeight;
+  });
+}
+
 watch(
-  () => props.messages.length,
-  async () => {
-    await nextTick();
-    const el = threadEl.value;
-    if (el) el.scrollTop = el.scrollHeight;
+  () => [props.conversationId, props.messages.length] as const,
+  () => {
+    void scrollToBottom();
   },
+  { immediate: true },
 );
 </script>
 
 <style scoped>
 .assistant-thread {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
   max-width: 100%;
   overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 0.75rem;
   display: flex;
   flex-direction: column;

@@ -5,7 +5,9 @@ import { toIpcPayload } from '@/models/ipc';
 import { cleanReturnedLyrics } from '@/models/lyriaTranscript';
 import type { Pattern } from '@/models/pattern';
 import { createSong, type Song } from '@/models/song';
+import { useFieldHistoryStore } from '@/stores/fieldHistory';
 import { usePatternStore } from '@/stores/pattern';
+import { useVersionLayoutStore } from '@/stores/versionLayout';
 
 function stablePatternJson(pattern: Pattern): string {
   return JSON.stringify(pattern);
@@ -45,25 +47,25 @@ export const useLibraryStore = defineStore('library', () => {
 
   async function refreshGenerations(songId?: string | null): Promise<void> {
     if (!window.mytunes) return;
-    generations.value = await window.mytunes.listGenerations(
-      songId ? { songId } : undefined,
-    );
+    generations.value = await window.mytunes.listGenerations(songId ? { songId } : undefined);
   }
 
   async function refresh(): Promise<void> {
     if (!window.mytunes) return;
-    await Promise.all([
-      refreshSongs(),
-      refreshGenerations(activeSong.value?.id),
-    ]);
+    await Promise.all([refreshSongs(), refreshGenerations(activeSong.value?.id)]);
   }
 
   async function applySong(song: Song, opts?: { restoreGeneration?: boolean }): Promise<void> {
     const patternStore = usePatternStore();
+    const history = useFieldHistoryStore();
+    const versions = useVersionLayoutStore();
+    await Promise.all([history.flush(), versions.flush()]);
     activeSong.value = song;
     patternStore.loadPattern(toIpcPayload(song.pattern));
     markClean(song.pattern);
     await refreshGenerations(song.id);
+    await Promise.all([history.load(song.id), versions.load(song.id)]);
+    versions.syncGenerations(songGenerations.value.map((g) => g.id));
     recallWarning.value = null;
 
     if (opts?.restoreGeneration === false) {
@@ -124,6 +126,10 @@ export const useLibraryStore = defineStore('library', () => {
     const saved = await window.mytunes.saveSong(toIpcPayload(song));
     activeSong.value = saved;
     markClean(saved.pattern);
+    await Promise.all([
+      useFieldHistoryStore().commitSaved(saved.id),
+      useVersionLayoutStore().commitSaved(saved.id),
+    ]);
     await refreshSongs();
     return saved;
   }
@@ -149,6 +155,10 @@ export const useLibraryStore = defineStore('library', () => {
     activeSong.value = saved;
     currentGeneration.value = null;
     markClean(saved.pattern);
+    await Promise.all([
+      useFieldHistoryStore().copyOnto(saved.id),
+      useVersionLayoutStore().copyOnto(saved.id),
+    ]);
     await refresh();
     return saved;
   }
@@ -176,7 +186,12 @@ export const useLibraryStore = defineStore('library', () => {
 
   async function newSong(): Promise<void> {
     const patternStore = usePatternStore();
+    const history = useFieldHistoryStore();
+    const versions = useVersionLayoutStore();
+    await Promise.all([history.flush(), versions.flush()]);
     await patternStore.resetPattern();
+    history.reset(patternStore.pattern.id);
+    versions.reset(patternStore.pattern.id);
     activeSong.value = null;
     currentGeneration.value = null;
     recallWarning.value = null;
@@ -189,22 +204,54 @@ export const useLibraryStore = defineStore('library', () => {
 
   async function deleteActiveSong(): Promise<void> {
     if (!activeSong.value || !window.mytunes) return;
-    await window.mytunes.deleteSong(activeSong.value.id);
-    await newSong();
+    await deleteSong(activeSong.value.id);
+  }
+
+  async function deleteSong(id: string): Promise<void> {
+    if (!window.mytunes || !id) return;
+    const wasActive = activeSong.value?.id === id;
+    if (wasActive) {
+      useFieldHistoryStore().discard();
+      useVersionLayoutStore().discard();
+    }
+    await window.mytunes.deleteSong(id);
+    if (wasActive) {
+      await newSong();
+    }
     await refreshSongs();
+  }
+
+  function applyGenerationUpdate(updated: GenerationRecord): void {
+    const idx = generations.value.findIndex((g) => g.id === updated.id);
+    if (idx >= 0) {
+      generations.value[idx] = updated;
+    } else {
+      generations.value.unshift(updated);
+    }
+    if (currentGeneration.value?.id === updated.id) {
+      currentGeneration.value = updated;
+    }
+  }
+
+  async function freezeGeneration(id: string): Promise<GenerationRecord> {
+    if (!window.mytunes) throw new Error('Electron bridge unavailable');
+    const updated = await window.mytunes.setGenerationFrozen(id, true);
+    applyGenerationUpdate(updated);
+    return updated;
+  }
+
+  async function unfreezeGeneration(id: string): Promise<GenerationRecord> {
+    if (!window.mytunes) throw new Error('Electron bridge unavailable');
+    const updated = await window.mytunes.setGenerationFrozen(id, false);
+    applyGenerationUpdate(updated);
+    return updated;
   }
 
   async function updateGenerationNotes(id: string, notes: string): Promise<void> {
     if (!window.mytunes) throw new Error('Electron bridge unavailable');
     const updated = await window.mytunes.patchGeneration(id, { userNotes: notes });
     if (!updated) throw new Error('Generation not found');
-    const idx = generations.value.findIndex((g) => g.id === id);
-    if (idx >= 0) {
-      generations.value[idx] = updated;
-    }
-    if (currentGeneration.value?.id === id) {
-      currentGeneration.value = updated;
-    }
+    applyGenerationUpdate(updated);
   }
 
   async function forkFromGeneration(g: GenerationRecord, name: string): Promise<Song> {
@@ -280,8 +327,13 @@ export const useLibraryStore = defineStore('library', () => {
       activeSong.value = result.song;
       currentGeneration.value = result.generation;
       markClean(result.song.pattern);
+      await Promise.all([
+        useFieldHistoryStore().commitSaved(result.song.id),
+        useVersionLayoutStore().commitSaved(result.song.id),
+      ]);
       recallWarning.value = null;
       await refresh();
+      useVersionLayoutStore().syncGenerations(songGenerations.value.map((g) => g.id));
       return result;
     } finally {
       generating.value = false;
@@ -349,6 +401,9 @@ export const useLibraryStore = defineStore('library', () => {
     clearSongCover,
     newSong,
     deleteActiveSong,
+    deleteSong,
+    freezeGeneration,
+    unfreezeGeneration,
     recallGeneration,
     updateGenerationNotes,
     forkFromGeneration,

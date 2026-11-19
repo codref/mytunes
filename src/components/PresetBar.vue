@@ -10,8 +10,7 @@
       filled
       dark
       clearable
-      :label="label"
-      :disable="busy || !options.length"
+      :label="label" :disable="busy || !options.length"
       @update:model-value="onSelect"
     />
     <q-btn
@@ -26,8 +25,7 @@
       flat
       dense
       color="negative"
-      label="Delete"
-      :disable="!selectedId || busy"
+      label="Delete" :disable="!selectedId || busy"
       @click="onDelete"
     />
   </div>

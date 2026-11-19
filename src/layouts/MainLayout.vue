@@ -1,7 +1,17 @@
 <template>
-  <q-layout view="hHh LpR lFf" class="bg-transparent">
-    <q-header elevated class="mt-header">
+  <q-layout view="hHh lpr fFf" class="bg-transparent">
+    <q-header elevated class="mt-header" height-hint="48">
       <q-toolbar class="mt-toolbar">
+        <q-btn
+          flat
+          dense
+          icon="library_music"
+          class="q-mr-xs"
+          :color="leftOpen ? 'primary' : undefined"
+          @click="ui.toggleLeft()"
+        >
+          <q-tooltip>Library & versions</q-tooltip>
+        </q-btn>
         <div class="mt-brand q-mr-lg">myTunes</div>
         <div class="mt-song-meta row items-center no-wrap q-mr-md">
           <div class="mt-song-meta__text ellipsis">
@@ -31,23 +41,31 @@
       </q-toolbar>
     </q-header>
 
+    <LeftDrawer />
     <AssistantDrawer />
 
     <q-page-container>
       <router-view />
     </q-page-container>
 
+    <q-footer elevated class="mt-footer" height-hint="92">
+      <BottomPlayer />
+    </q-footer>
+
     <SettingsDialog v-model="settingsOpen" />
   </q-layout>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
 import AssistantDrawer from '@/components/assistant/AssistantDrawer.vue';
+import BottomPlayer from '@/components/BottomPlayer.vue';
 import BudgetBar from '@/components/BudgetBar.vue';
+import LeftDrawer from '@/components/LeftDrawer.vue';
 import SettingsDialog from '@/components/SettingsDialog.vue';
+import { useAlbumsStore } from '@/stores/albums';
 import { useAssistantStore } from '@/stores/assistant';
 import { useLibraryStore } from '@/stores/library';
 import { usePatternStore } from '@/stores/pattern';
@@ -58,21 +76,26 @@ const ui = useUiStore();
 const assistant = useAssistantStore();
 const libraryStore = useLibraryStore();
 const patternStore = usePatternStore();
+const albumsStore = useAlbumsStore();
 
-const { settingsOpen } = storeToRefs(ui);
+const { settingsOpen, leftOpen } = storeToRefs(ui);
 const { open: assistantOpen } = storeToRefs(assistant);
 const { activeSong, isDirty, songGenerations } = storeToRefs(libraryStore);
 const { pattern } = storeToRefs(patternStore);
 
-const songTitle = computed(
-  () => pattern.value.name || activeSong.value?.name || 'Untitled song',
-);
+const songTitle = computed(() => pattern.value.name || activeSong.value?.name || 'Untitled song');
+
+onMounted(() => {
+  void assistant.refreshConversations();
+  void albumsStore.refresh();
+});
 
 const versionLabel = computed(() => {
   const n = songGenerations.value.length;
+  const frozen = songGenerations.value.filter((g) => g.frozen).length;
   if (n === 0) return 'No versions';
-  if (n === 1) return '1 version';
-  return `${n} versions`;
+  const base = n === 1 ? '1 version' : `${n} versions`;
+  return frozen ? `${base} · ${frozen} frozen` : base;
 });
 
 function onRename() {
@@ -108,9 +131,13 @@ function onRename() {
   padding-bottom: 4px;
 }
 
+.mt-footer {
+  background: transparent;
+}
+
 .mt-song-meta {
   min-width: 0;
-  max-width: min(42vw, 28rem);
+  max-width: min(48vw, 34rem);
 }
 
 .mt-song-meta__text {

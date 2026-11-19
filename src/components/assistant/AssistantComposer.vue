@@ -126,12 +126,12 @@ function onKeydown(e: KeyboardEvent): void {
 
 <style scoped>
 .assistant-composer {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   border-top: 1px solid var(--mt-line);
   padding: 0.75rem;
   background: rgba(18, 15, 12, 0.85);
   max-width: 100%;
-  overflow-x: hidden;
+  overflow: hidden;
 }
 
 .assistant-input {

@@ -11,8 +11,7 @@
         outline
         dense
         color="primary"
-        label="Derive from structure"
-        :disable="!pattern.song.structure.length"
+        label="Derive from structure" :disable="!pattern.song.structure.length"
         @click="deriveLocal"
       />
       <q-btn
@@ -23,7 +22,13 @@
         label="Transpose with Gemini"
         @click="onTranspose"
       />
-      <q-btn outline dense color="grey-4" label="Add segment" @click="addSegment" />
+      <q-btn
+        outline
+        dense
+        color="grey-4"
+        label="Add segment"
+        @click="addSegment"
+      />
       <q-btn
         flat
         dense
@@ -35,11 +40,7 @@
 
     <TimelineSimulator />
 
-    <div
-      v-for="(seg, index) in segments"
-      :key="seg.id"
-      class="timeline-seg"
-    >
+    <div v-for="(seg, index) in segments" :key="seg.id" class="timeline-seg">
       <div class="row items-center justify-between q-mb-sm">
         <div class="mt-label">Segment {{ index + 1 }}</div>
         <div class="row q-gutter-xs">
@@ -47,16 +48,14 @@
             flat
             dense
             size="sm"
-            icon="arrow_upward"
-            :disable="index === 0"
+            icon="arrow_upward" :disable="index === 0"
             @click="move(index, -1)"
           />
           <q-btn
             flat
             dense
             size="sm"
-            icon="arrow_downward"
-            :disable="index >= segments.length - 1"
+            icon="arrow_downward" :disable="index >= segments.length - 1"
             @click="move(index, 1)"
           />
           <q-btn
@@ -64,8 +63,7 @@
             dense
             size="sm"
             color="negative"
-            icon="close"
-            :disable="segments.length <= 1"
+            icon="close" :disable="segments.length <= 1"
             @click="remove(seg.id)"
           />
         </div>
@@ -91,16 +89,18 @@
           @update:model-value="(v) => setTime(seg.id, 'endSec', String(v ?? ''))"
         />
       </div>
-      <q-input
+      <HistoryInput
         :model-value="seg.label"
+        :field="fieldTimeline(seg.id, 'label')"
         filled
         dark
         dense
         label="Label"
-        @update:model-value="(v) => patch(seg.id, { label: String(v ?? '') })"
+        @update:model-value="(v) => patch(seg.id, { label: v })"
       />
-      <q-input
+      <HistoryInput
         :model-value="seg.direction"
+        :field="fieldTimeline(seg.id, 'direction')"
         filled
         dark
         dense
@@ -108,7 +108,7 @@
         autogrow
         label="Direction"
         hint="What happens in this window"
-        @update:model-value="(v) => patch(seg.id, { direction: String(v ?? '') })"
+        @update:model-value="(v) => patch(seg.id, { direction: v })"
       />
       <div>
         <div class="mt-label">
@@ -131,6 +131,8 @@
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
+import HistoryInput from '@/components/HistoryInput.vue';
+import { fieldTimeline } from '@/models/fieldHistory';
 import {
   createTimelineSegment,
   deriveTimelineFromStructure,
@@ -166,7 +168,8 @@ function patch(id: string, partial: Partial<TimelineSegment>) {
   const seg = list.find((s) => s.id === id);
   if (!seg) return;
   Object.assign(seg, partial);
-  if (partial.intensity != null) seg.intensity = Math.max(1, Math.min(10, Math.round(partial.intensity)));
+  if (partial.intensity != null)
+    seg.intensity = Math.max(1, Math.min(10, Math.round(partial.intensity)));
 }
 
 function setTime(id: string, key: 'startSec' | 'endSec', raw: string) {
@@ -234,7 +237,7 @@ function onTranspose() {
   );
   $q.notify({
     type: 'info',
-    message: 'Prompt ready in Assistant — open the drawer and Send to transpose.',
+    message: 'Prompt ready in the chat — expand it and Send to transpose.',
   });
 }
 </script>

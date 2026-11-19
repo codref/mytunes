@@ -27,31 +27,32 @@
           dense
           color="negative"
           icon="close"
-          size="sm"
-          :disable="!slot.enabled"
+          size="sm" :disable="!slot.enabled"
           @click="patternStore.removeVocalVoice(voice.id)"
         >
           <q-tooltip>Remove voice</q-tooltip>
         </q-btn>
       </div>
 
-      <q-input
+      <HistoryInput
         :model-value="voice.name"
+        :field="fieldVoice(voice.id, 'name')"
         filled
         dark
         dense
         label="Name"
         :disable="!slot.enabled"
-        @update:model-value="(v) => patternStore.updateVocalVoice(voice.id, { name: String(v ?? '') })"
+        @update:model-value="(v) => patternStore.updateVocalVoice(voice.id, { name: v })"
       />
-      <q-input
+      <HistoryInput
         :model-value="voice.style"
+        :field="fieldVoice(voice.id, 'style')"
         filled
         dark
         dense
         label="Style"
         :disable="!slot.enabled"
-        @update:model-value="(v) => patternStore.updateVocalVoice(voice.id, { style: String(v ?? '') })"
+        @update:model-value="(v) => patternStore.updateVocalVoice(voice.id, { style: v })"
       />
       <div class="band-meter-row">
         <q-select
@@ -97,16 +98,15 @@
             (v) => patternStore.updateVocalVoice(voice.id, { timbre: String(v ?? '') })
           "
         />
-        <q-input
+        <HistoryInput
           :model-value="voice.delivery"
+          :field="fieldVoice(voice.id, 'delivery')"
           filled
           dark
           dense
           label="Delivery"
           :disable="!slot.enabled"
-          @update:model-value="
-            (v) => patternStore.updateVocalVoice(voice.id, { delivery: String(v ?? '') })
-          "
+          @update:model-value="(v) => patternStore.updateVocalVoice(voice.id, { delivery: v })"
         />
       </div>
       <div>
@@ -123,8 +123,9 @@
           "
         />
       </div>
-      <q-input
+      <HistoryInput
         :model-value="voice.notes"
+        :field="fieldVoice(voice.id, 'notes')"
         filled
         dark
         dense
@@ -132,7 +133,7 @@
         autogrow
         label="Voice notes"
         :disable="!slot.enabled"
-        @update:model-value="(v) => patternStore.updateVocalVoice(voice.id, { notes: String(v ?? '') })"
+        @update:model-value="(v) => patternStore.updateVocalVoice(voice.id, { notes: v })"
       />
     </div>
 
@@ -140,13 +141,13 @@
       outline
       dense
       color="primary"
-      label="Add voice"
-      :disable="!slot.enabled || voices.length >= maxVoices"
+      label="Add voice" :disable="!slot.enabled || voices.length >= maxVoices"
       @click="patternStore.addVocalVoice()"
     />
 
-    <q-input
+    <HistoryInput
       :model-value="slot.notes"
+      :field="fieldSlotNotes('vocals')"
       filled
       dark
       dense
@@ -155,13 +156,15 @@
       label="Ensemble notes"
       hint="Shared direction for all voices"
       :disable="!slot.enabled"
-      @update:model-value="(v) => patternStore.setSlotNotes('vocals', String(v ?? ''))"
+      @update:model-value="(v) => patternStore.setSlotNotes('vocals', v)"
     />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import HistoryInput from '@/components/HistoryInput.vue';
+import { fieldSlotNotes, fieldVoice } from '@/models/fieldHistory';
 import {
   getSlot,
   MAX_VOCAL_VOICES,

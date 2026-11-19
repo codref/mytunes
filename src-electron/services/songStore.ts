@@ -8,7 +8,10 @@ import {
   type AppSession,
   type Song,
 } from '../../src/models/song';
+import { removeSongGenerationsFromAlbums } from './albumStore';
 import { attachCoverUrl, deleteCover, stripCoverUrlForPersist } from './coverStore';
+import { deleteFieldHistory } from './fieldHistoryStore';
+import { deleteVersionLayout } from './versionLayoutStore';
 
 function normalizeSong(song: Song): Song {
   if (song.pattern) normalizePattern(song.pattern);
@@ -98,6 +101,9 @@ export function saveSong(song: Song): Song {
     updatedAt: new Date().toISOString(),
     pattern: structuredClone(song.pattern),
   };
+  // Drop legacy song-level freeze fields if present on disk/clients.
+  delete (next as Song & { frozen?: boolean }).frozen;
+  delete (next as Song & { frozenAt?: string }).frozenAt;
   const toDisk = stripCoverUrlForPersist(next);
   fs.writeFileSync(songFile(next.id), JSON.stringify(toDisk, null, 2), 'utf8');
   return attachCoverUrl(next);
@@ -106,8 +112,12 @@ export function saveSong(song: Song): Song {
 export function deleteSong(id: string): { ok: boolean } {
   const file = songFile(id);
   if (!fs.existsSync(file)) return { ok: false };
+  // Albums reference generation ids — prune this song's takes before deleting files.
+  removeSongGenerationsFromAlbums(id);
   fs.unlinkSync(file);
   deleteCover(id);
+  deleteFieldHistory(id);
+  deleteVersionLayout(id);
   return { ok: true };
 }
 
@@ -127,18 +137,14 @@ export function getSession(): AppSession {
 export function setSession(update: Partial<AppSession>): AppSession {
   const current = getSession();
   const next: AppSession = {
-    lastSongId:
-      update.lastSongId !== undefined ? update.lastSongId : current.lastSongId,
+    lastSongId: update.lastSongId !== undefined ? update.lastSongId : current.lastSongId,
   };
   fs.writeFileSync(sessionPath(), JSON.stringify(next, null, 2), 'utf8');
   return next;
 }
 
 /** Ensure a Song exists for generate/save; creates one from pattern if needed. */
-export function ensureSongForPattern(
-  pattern: Pattern,
-  existingSongId?: string | null,
-): Song {
+export function ensureSongForPattern(pattern: Pattern, existingSongId?: string | null): Song {
   if (existingSongId) {
     const existing = loadSong(existingSongId);
     if (existing) {

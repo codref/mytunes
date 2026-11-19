@@ -9,13 +9,16 @@ import {
   BAND_SLOT_IDS,
   DEFAULT_TIME_SIGNATURE,
   LYRIA_LANGUAGES,
+  MAX_VOCAL_VOICES,
   TIME_SIGNATURES,
   clampIntensity,
   createTimelineSegment,
+  createVocalVoice,
   getCompositionMode,
   type BandSlotId,
   type Pattern,
   type TimelineSegment,
+  type VocalGender,
 } from '../../src/models/pattern';
 import { defaultTimelineDuration, describeSongForTranspose } from '../../src/models/timeline';
 import {
@@ -32,6 +35,7 @@ const SYSTEM_PROMPT = `You are the mytunes studio co-pilot. Users describe a son
 Rules:
 - Prefer calling tools to update the live Pattern. Explain musical intent in plain language after tools run.
 - Use update_song / update_slot / update_voice for soft adjustments (genre, mood, BPM, meter, key, energy, soundscape, production, instruments, vocal gender/range/timbre).
+- Use add_voice to append a new singer (up to ${MAX_VOCAL_VOICES}); use remove_voice to drop one. Never use update_voice to create a new singer — that only edits an existing voice (defaults to lead).
 - Use set_structure, set_lyrics, or set_lyria_mode when proposing structure, lyrics, or clip/full mode — these need user confirmation in the UI.
 - Composition modes: "sections" (default lyric tags) vs "timeline" (timed [mm:ss] segments with Intensity 1–10).
 - When compositionMode is "timeline", prefer set_timeline / update_timeline_segment / transpose_to_timeline. Treat section structure as derived from timeline labels. Do not fight the timeline with set_structure unless the user asks.
@@ -116,7 +120,7 @@ const TOOLS: FunctionDeclaration[] = [
   {
     name: 'update_voice',
     description:
-      'Update one vocal voice (gender, range, timbre, style, delivery, presence, notes, name). Soft / auto-applied. Use voiceId from Pattern JSON, or omit to update the lead (first) voice.',
+      'Edit an existing vocal voice (gender, range, timbre, style, delivery, presence, notes, name). Soft / auto-applied. Use voiceId from Pattern JSON, or omit for the lead (first) voice. Do NOT use this to add a new singer — use add_voice instead.',
     parameters: {
       type: Type.OBJECT,
       properties: {
@@ -140,6 +144,46 @@ const TOOLS: FunctionDeclaration[] = [
         presence: { type: Type.NUMBER, description: '0–100' },
         notes: { type: Type.STRING },
       },
+    },
+  },
+  {
+    name: 'add_voice',
+    description:
+      'Append a new vocal voice to the roster (soft / auto-applied). Use when the user wants another singer/harmony — never update_voice for that. Fails if already at the max voice count.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        name: { type: Type.STRING, description: 'Display name e.g. Harmony, Low Harmony' },
+        style: { type: Type.STRING },
+        gender: {
+          type: Type.STRING,
+          enum: ['female', 'male', 'neutral', 'unspecified'],
+          description: 'Singer gender / presentation (unspecified = leave blank)',
+        },
+        range: {
+          type: Type.STRING,
+          description: 'baritone | tenor | alto | mezzo | soprano | low | mid | high',
+        },
+        timbre: {
+          type: Type.STRING,
+          description: 'e.g. breathy, soulful, gravelly, clear, sweet',
+        },
+        delivery: { type: Type.STRING },
+        presence: { type: Type.NUMBER, description: '0–100' },
+        notes: { type: Type.STRING },
+      },
+    },
+  },
+  {
+    name: 'remove_voice',
+    description:
+      'Remove one vocal voice by id (soft / auto-applied). Cannot remove the last remaining voice.',
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        voiceId: { type: Type.STRING, description: 'Voice id from Pattern JSON' },
+      },
+      required: ['voiceId'],
     },
   },
   {
@@ -585,6 +629,82 @@ function executeTool(
       ),
     );
     return { result: { ok: true, voiceId, applied }, patches };
+  }
+
+  if (name === 'add_voice') {
+    const vocals = pattern.slots.find((s) => s.id === 'vocals');
+    const voices = vocals?.voices ?? [];
+    if (voices.length >= MAX_VOCAL_VOICES) {
+      return {
+        result: { ok: false, error: `Already at max voices (${MAX_VOCAL_VOICES})` },
+        patches,
+      };
+    }
+    const index = voices.length + 1;
+    const partial: Parameters<typeof createVocalVoice>[0] = {
+      name:
+        typeof args.name === 'string' && args.name.trim()
+          ? args.name.trim()
+          : index === 2
+            ? 'Harmony'
+            : `Voice ${index}`,
+    };
+    if (typeof args.style === 'string') partial.style = args.style;
+    if (typeof args.gender === 'string') {
+      const gender: VocalGender =
+        args.gender === 'female' || args.gender === 'male' || args.gender === 'neutral'
+          ? args.gender
+          : '';
+      partial.gender = gender;
+    }
+    if (typeof args.range === 'string') partial.range = args.range;
+    if (typeof args.timbre === 'string') partial.timbre = args.timbre;
+    if (typeof args.delivery === 'string') partial.delivery = args.delivery;
+    if (typeof args.presence === 'number') {
+      partial.presence = Math.max(0, Math.min(100, Math.round(args.presence)));
+    }
+    if (typeof args.notes === 'string') partial.notes = args.notes;
+    const voice = createVocalVoice(partial);
+    patches.push(
+      soft(
+        'voice.add',
+        `slots.vocals.voices.${voice.id}`,
+        voice,
+        `Added voice ${voice.name}`,
+        undefined,
+        { voiceId: voice.id, slotId: 'vocals' },
+      ),
+    );
+    return { result: { ok: true, voiceId: voice.id, name: voice.name }, patches };
+  }
+
+  if (name === 'remove_voice') {
+    const voiceId = typeof args.voiceId === 'string' ? args.voiceId.trim() : '';
+    if (!voiceId) {
+      return { result: { ok: false, error: 'voiceId required' }, patches };
+    }
+    const vocals = pattern.slots.find((s) => s.id === 'vocals');
+    if (!vocals?.voices?.length) {
+      return { result: { ok: false, error: 'No vocal voices on pattern' }, patches };
+    }
+    if (vocals.voices.length <= 1) {
+      return { result: { ok: false, error: 'Cannot remove the last voice' }, patches };
+    }
+    const voice = vocals.voices.find((v) => v.id === voiceId);
+    if (!voice) {
+      return { result: { ok: false, error: `Unknown voice ${voiceId}` }, patches };
+    }
+    patches.push(
+      soft(
+        'voice.remove',
+        `slots.vocals.voices.${voiceId}`,
+        null,
+        `Removed voice ${voice.name}`,
+        { ...voice },
+        { voiceId, slotId: 'vocals' },
+      ),
+    );
+    return { result: { ok: true, voiceId, name: voice.name }, patches };
   }
 
   if (name === 'set_structure') {

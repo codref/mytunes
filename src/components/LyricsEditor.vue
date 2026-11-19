@@ -7,8 +7,7 @@
           outline
           dense
           color="primary"
-          :loading="busy"
-          :disable="pattern.song.instrumental || !pattern.lyrics.text.trim()"
+          :loading="busy" :disable="pattern.song.instrumental || !pattern.lyrics.text.trim()"
           label="Check & fix"
           @click="onFix"
         >
@@ -25,8 +24,7 @@
           text-color="dark"
           unelevated
           dense
-          :loading="busy"
-          :disable="pattern.song.instrumental"
+          :loading="busy" :disable="pattern.song.instrumental"
           label="Generate lyrics"
           @click="onGenerate"
         />
@@ -35,8 +33,9 @@
     <q-banner v-if="pattern.song.instrumental" dense class="bg-grey-9 text-grey-4">
       Instrumental mode is on — lyrics will not be sent to Lyria.
     </q-banner>
-    <q-input
+    <HistoryInput
       v-model="pattern.lyrics.text"
+      :field="FIELD_LYRICS"
       class="lyrics-input"
       filled
       dark
@@ -44,9 +43,8 @@
       autogrow
       :input-style="{ minHeight: '180px', fontFamily: 'ui-monospace, monospace' }"
       label="Lyrics with [Verse] / [Chorus] / [Bridge]"
-      hint="Source lyrics + song theme go to Lyria; it may adapt wording slightly. Tag singers with [Voice: Lead] (names match the Vocals tab). Put long (stage directions) in parentheses."
-      :disable="pattern.song.instrumental"
-      @update:model-value="onManualEdit"
+      hint="Source lyrics + song theme go to Lyria; it may adapt wording slightly. Tag singers with [Voice: Lead] (names match the Vocals tab). Put long (stage directions) in parentheses." :disable="pattern.song.instrumental"
+      @user-input="onManualEdit"
     />
 
     <LyricDiffView
@@ -74,14 +72,7 @@
           label="Apply"
           @click="onApplyProposal"
         />
-        <q-btn
-          dense
-          flat
-          color="grey-4"
-          size="sm"
-          label="Reject"
-          @click="onRejectProposal"
-        />
+        <q-btn dense flat color="grey-4" size="sm" label="Reject" @click="onRejectProposal" />
       </template>
     </LyricDiffView>
 
@@ -99,14 +90,18 @@
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
+import HistoryInput from '@/components/HistoryInput.vue';
 import LyricDiffView from '@/components/LyricDiffView.vue';
+import { FIELD_LYRICS } from '@/models/fieldHistory';
 import { useAssistantStore } from '@/stores/assistant';
+import { useFieldHistoryStore } from '@/stores/fieldHistory';
 import { useBudgetStore } from '@/stores/budget';
 import { useLibraryStore } from '@/stores/library';
 import { usePatternStore } from '@/stores/pattern';
 
 const $q = useQuasar();
 const patternStore = usePatternStore();
+const fieldHistory = useFieldHistoryStore();
 const assistantStore = useAssistantStore();
 const budgetStore = useBudgetStore();
 const library = useLibraryStore();
@@ -132,6 +127,7 @@ function onManualEdit() {
 }
 
 function onAdopt(text: string) {
+  fieldHistory.record(FIELD_LYRICS, pattern.value.lyrics.text, text, 'edit');
   pattern.value.lyrics = { text, source: 'generated' };
   $q.notify({ type: 'positive', message: 'Adopted returned lyrics.' });
 }

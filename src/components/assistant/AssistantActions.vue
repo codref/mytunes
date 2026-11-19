@@ -30,7 +30,7 @@ const emit = defineEmits<{
 
 <style scoped>
 .assistant-actions {
-  flex-shrink: 0;
+  flex: 0 0 auto;
   display: flex;
   flex-wrap: wrap;
   gap: 0.35rem;

@@ -10,7 +10,13 @@ import {
   type Pattern,
 } from '../../src/models/pattern';
 import { createSong, type Song } from '../../src/models/song';
-import { attachCoverUrl, copyCover, getCoverPath } from './coverStore';
+import {
+  attachCoverUrl,
+  copyCover,
+  getAlbumCoverPath,
+  getAlbumImagePath,
+  getCoverPath,
+} from './coverStore';
 import { saveSong } from './songStore';
 
 const SCHEMA = 'mytunes';
@@ -73,7 +79,13 @@ export function patchGeneration(
   patch: Partial<
     Pick<
       GenerationRecord,
-      'lyricsText' | 'arrangementNotes' | 'userNotes' | 'lyricsMatchScore' | 'lyricsMismatch'
+      | 'lyricsText'
+      | 'arrangementNotes'
+      | 'userNotes'
+      | 'lyricsMatchScore'
+      | 'lyricsMismatch'
+      | 'frozen'
+      | 'frozenAt'
     >
   >,
 ): GenerationRecord | null {
@@ -84,6 +96,31 @@ export function patchGeneration(
   list[idx] = next;
   saveIndex(list);
   return next;
+}
+
+/** Mark a take as frozen (album-ready) or clear the freeze flag. */
+export function setGenerationFrozen(id: string, frozen: boolean): GenerationRecord {
+  const existing = findGenerationById(id);
+  if (!existing) throw new Error('Generation not found');
+  const patch: Partial<GenerationRecord> = {};
+  if (frozen) {
+    patch.frozen = true;
+    patch.frozenAt = new Date().toISOString();
+  } else {
+    // Explicit clear — patch merge would keep stale frozenAt if we only omit keys.
+    const list = loadGenerations();
+    const idx = list.findIndex((g) => g.id === id);
+    if (idx < 0) throw new Error('Generation not found');
+    const next = { ...list[idx]! };
+    delete next.frozen;
+    delete next.frozenAt;
+    list[idx] = next;
+    saveIndex(list);
+    return normalizeGeneration(next);
+  }
+  const updated = patchGeneration(id, patch);
+  if (!updated) throw new Error('Generation not found');
+  return normalizeGeneration(updated);
 }
 
 export function saveGeneration(input: {
@@ -238,6 +275,16 @@ export function registerAudioProtocol(): void {
       if (kind === 'cover') {
         const cover = getCoverPath(id);
         filePath = fs.existsSync(cover) ? cover : null;
+      } else if (kind === 'album-cover') {
+        const cover = getAlbumCoverPath(id);
+        filePath = fs.existsSync(cover) ? cover : null;
+      } else if (kind === 'album-image') {
+        // pathname: /{albumId}/{imageId}
+        const parts = id.split('/').filter(Boolean);
+        const albumId = parts[0] ?? '';
+        const imageId = parts[1] ?? '';
+        const image = albumId && imageId ? getAlbumImagePath(albumId, imageId) : '';
+        filePath = image && fs.existsSync(image) ? image : null;
       } else {
         // generation (default) — pathname is the generation id
         filePath = getGenerationAudioPath(id);

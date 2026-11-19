@@ -28,8 +28,25 @@ function titleFromMessage(text: string): string {
   return cleaned.length > 42 ? `${cleaned.slice(0, 42)}…` : cleaned;
 }
 
+const DRAWER_WIDTH_KEY = 'mytunes.assistant.drawerWidth';
+const DRAWER_WIDTH_DEFAULT = 380;
+const DRAWER_WIDTH_MIN = 280;
+const DRAWER_WIDTH_MAX = 720;
+
+function readDrawerWidth(): number {
+  try {
+    const raw = localStorage.getItem(DRAWER_WIDTH_KEY);
+    const n = raw ? Number(raw) : DRAWER_WIDTH_DEFAULT;
+    if (!Number.isFinite(n)) return DRAWER_WIDTH_DEFAULT;
+    return Math.min(DRAWER_WIDTH_MAX, Math.max(DRAWER_WIDTH_MIN, Math.round(n)));
+  } catch {
+    return DRAWER_WIDTH_DEFAULT;
+  }
+}
+
 export const useAssistantStore = defineStore('assistant', () => {
   const open = ref(false);
+  const drawerWidth = ref(readDrawerWidth());
   const conversations = ref<AssistantConversation[]>([]);
   const activeId = ref<string | null>(null);
   const busy = ref(false);
@@ -69,6 +86,16 @@ export const useAssistantStore = defineStore('assistant', () => {
   const latestPendingLyricPatch = computed(
     () => pendingLyricPatches.value[pendingLyricPatches.value.length - 1] ?? null,
   );
+
+  const pendingPatchCount = computed(() => {
+    let count = 0;
+    for (const msg of messages.value) {
+      for (const patch of msg.hardPatches ?? []) {
+        if (patch.status === 'pending') count += 1;
+      }
+    }
+    return count;
+  });
 
   const canUndoSoft = computed(() => usePatternStore().lastSoftPatches.length > 0);
 
@@ -110,6 +137,16 @@ export const useAssistantStore = defineStore('assistant', () => {
     }
     if (activeId.value && !conversations.value.some((c) => c.id === activeId.value)) {
       activeId.value = conversations.value[0]?.id ?? null;
+    }
+  }
+
+  function setDrawerWidth(width: number): void {
+    const next = Math.min(DRAWER_WIDTH_MAX, Math.max(DRAWER_WIDTH_MIN, Math.round(width)));
+    drawerWidth.value = next;
+    try {
+      localStorage.setItem(DRAWER_WIDTH_KEY, String(next));
+    } catch {
+      /* ignore quota / private mode */
     }
   }
 
@@ -357,6 +394,8 @@ export const useAssistantStore = defineStore('assistant', () => {
 
   return {
     open,
+    drawerWidth,
+    setDrawerWidth,
     conversations,
     activeId,
     busy,
@@ -371,6 +410,7 @@ export const useAssistantStore = defineStore('assistant', () => {
     messages,
     pendingLyricPatches,
     latestPendingLyricPatch,
+    pendingPatchCount,
     canUndoSoft,
     actionChips: ASSISTANT_ACTION_CHIPS,
     toggleOpen,

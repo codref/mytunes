@@ -17,7 +17,9 @@ export type SoftPatchOp =
   | 'slot.knob'
   | 'slot.notes'
   | 'timeline.segment'
-  | 'voice';
+  | 'voice'
+  | 'voice.add'
+  | 'voice.remove';
 
 export interface SoftPatch {
   kind: 'soft';

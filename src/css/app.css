@@ -16,14 +16,42 @@
   --mt-font-body: 'Segoe UI', 'Helvetica Neue', sans-serif;
 }
 
+/* Fixed viewport: q-layout scrolls the page container; header/footer stay put. */
 html,
 body,
 #q-app {
-  min-height: 100%;
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
   background: radial-gradient(ellipse at top left, #2a2218 0%, var(--mt-bg) 55%, #100e0c 100%);
   color: var(--mt-text);
   font-family: var(--mt-font-body);
+}
+
+.q-layout {
+  height: 100%;
+  min-height: 100%;
+  max-height: 100%;
+  overflow: hidden;
+}
+
+/* Bounded height so overflow-y actually scrolls; Quasar padding keeps content clear of header/footer. */
+.q-page-container {
+  height: 100%;
+  max-height: 100%;
+  box-sizing: border-box;
   overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/*
+ * Quasar hardcodes `.scroll` on drawer content. Side panels override per-drawer
+ * (assistant / versions); this is a safety net so the shell never scrolls as a whole.
+ */
+.q-drawer .q-drawer__content.no-scroll {
+  overflow: hidden !important;
 }
 
 /* Thin, dark scrollbars — avoid chunky OS chrome on panels and chats. */
@@ -82,7 +110,6 @@ body,
   border-radius: 4px;
   background: #120f0c;
   overflow: hidden;
-  max-height: min(62vh, 640px);
   overflow-y: auto;
 }
 

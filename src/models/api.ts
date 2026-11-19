@@ -11,7 +11,10 @@ import type { GenerationRecord } from './generation';
 import type { Pattern } from './pattern';
 import type { StudioPreset } from './presets';
 import type { AppSettingsPublic, AppSettingsUpdate, PatternDefaults } from './settings';
+import type { SongFieldHistory } from './fieldHistory';
+import type { Album } from './album';
 import type { AppSession, Song } from './song';
+import type { SongVersionLayout } from './versionLayout';
 import type { VideoExportOptions } from './videoExport';
 
 export interface PurposeBackendStatus {
@@ -45,10 +48,7 @@ export interface MytunesApi {
   fixLyrics: (
     pattern: Pattern,
   ) => Promise<{ lyrics: string; costUsd: number; model: string; budget: BudgetState }>;
-  splitLyriaTranscript: (payload: {
-    generationId?: string;
-    rawText?: string;
-  }) => Promise<{
+  splitLyriaTranscript: (payload: { generationId?: string; rawText?: string }) => Promise<{
     lyrics: string;
     arrangementNotes: string;
     usedFlash: boolean;
@@ -88,6 +88,8 @@ export interface MytunesApi {
     id: string,
     patch: Partial<Pick<GenerationRecord, 'userNotes'>>,
   ) => Promise<GenerationRecord | null>;
+  /** Mark a take as frozen (album-ready) or clear the freeze flag. */
+  setGenerationFrozen: (id: string, frozen: boolean) => Promise<GenerationRecord>;
   forkGeneration: (
     generationId: string,
     name: string,
@@ -108,22 +110,51 @@ export interface MytunesApi {
   /** Native save dialog → pack one history take as a .tune ZIP. */
   exportTuneGeneration: (
     generationId: string,
-  ) => Promise<
-    | { canceled: true }
-    | { canceled: false; path: string; generationCount: number }
-  >;
+  ) => Promise<{ canceled: true } | { canceled: false; path: string; generationCount: number }>;
   onExportVideoProgress: (
-    handler: (event: {
-      generationId: string;
-      percent: number | null;
-      message: string;
-    }) => void,
+    handler: (event: { generationId: string; percent: number | null; message: string }) => void,
   ) => () => void;
   revealInFolder: (filePath: string) => Promise<{ ok: boolean }>;
   listSongs: () => Promise<Song[]>;
   saveSong: (song: Song) => Promise<Song>;
   loadSong: (id: string) => Promise<Song | null>;
   deleteSong: (id: string) => Promise<{ ok: boolean }>;
+  listAlbums: () => Promise<Album[]>;
+  saveAlbum: (album: Album) => Promise<Album>;
+  loadAlbum: (id: string) => Promise<Album | null>;
+  deleteAlbum: (id: string) => Promise<{ ok: boolean }>;
+  setAlbumCover: (albumId: string, jpegBase64: string) => Promise<Album>;
+  clearAlbumCover: (albumId: string) => Promise<Album>;
+  /** Add a booklet/photo image (raw base64 or data URL). Optional name hint from original file. */
+  addAlbumImage: (
+    albumId: string,
+    jpegBase64: string,
+    nameHint?: string,
+  ) => Promise<Album>;
+  removeAlbumImage: (albumId: string, imageId: string) => Promise<Album>;
+  /** Native save dialog → pack album MP3s + images into a ZIP. */
+  exportAlbumZip: (
+    albumId: string,
+  ) => Promise<
+    | { canceled: true }
+    | {
+        canceled: false;
+        path: string;
+        trackCount: number;
+        skippedTracks: number;
+        imageCount: number;
+        songArtCount: number;
+        hasCover: boolean;
+      }
+  >;
+  loadFieldHistory: (songId: string) => Promise<SongFieldHistory>;
+  saveFieldHistory: (history: SongFieldHistory) => Promise<SongFieldHistory>;
+  deleteFieldHistory: (songId: string) => Promise<{ ok: boolean }>;
+  copyFieldHistory: (fromSongId: string, toSongId: string) => Promise<SongFieldHistory>;
+  loadVersionLayout: (songId: string) => Promise<SongVersionLayout>;
+  saveVersionLayout: (layout: SongVersionLayout) => Promise<SongVersionLayout>;
+  deleteVersionLayout: (songId: string) => Promise<{ ok: boolean }>;
+  copyVersionLayout: (fromSongId: string, toSongId: string) => Promise<SongVersionLayout>;
   /** Persist a square JPEG cover (raw base64 or data URL) for the song. */
   setSongCover: (songId: string, jpegBase64: string) => Promise<Song>;
   clearSongCover: (songId: string) => Promise<Song>;
@@ -132,14 +163,10 @@ export interface MytunesApi {
   /** Native save dialog → pack song + all takes into a .tune ZIP. */
   exportTune: (
     songId: string,
-  ) => Promise<
-    | { canceled: true }
-    | { canceled: false; path: string; generationCount: number }
-  >;
+  ) => Promise<{ canceled: true } | { canceled: false; path: string; generationCount: number }>;
   /** Native open dialog → unpack .tune into library (new ids). */
   importTune: () => Promise<
-    | { canceled: true }
-    | { canceled: false; song: Song; generationCount: number }
+    { canceled: true } | { canceled: false; song: Song; generationCount: number }
   >;
   listPresets: () => Promise<StudioPreset[]>;
   savePreset: (preset: StudioPreset) => Promise<StudioPreset>;
@@ -151,9 +178,7 @@ export interface MytunesApi {
   savePattern: (pattern: Pattern) => Promise<Pattern>;
   loadPattern: (id: string) => Promise<Pattern | null>;
   deletePattern: (id: string) => Promise<{ ok: boolean }>;
-  assistantChat: (
-    request: AssistantChatRequest,
-  ) => Promise<{
+  assistantChat: (request: AssistantChatRequest) => Promise<{
     message: string;
     patches: AssistantPatch[];
     costUsd: number;
@@ -163,7 +188,9 @@ export interface MytunesApi {
   assistantCancel: (conversationId: string) => Promise<{ ok: boolean }>;
   onAssistantEvent: (handler: (event: AssistantEvent) => void) => () => void;
   listAssistantConversations: () => Promise<AssistantConversation[]>;
-  saveAssistantConversation: (conversation: AssistantConversation) => Promise<AssistantConversation>;
+  saveAssistantConversation: (
+    conversation: AssistantConversation,
+  ) => Promise<AssistantConversation>;
   loadAssistantConversation: (id: string) => Promise<AssistantConversation | null>;
   deleteAssistantConversation: (id: string) => Promise<{ ok: boolean }>;
 }
