@@ -40,6 +40,8 @@ const mytunes: MytunesApi = {
     ipcRenderer.invoke('mytunes:generations:list', filter ? cloneForIpc(filter) : undefined),
   patchGeneration: (id, patch) =>
     ipcRenderer.invoke('mytunes:generations:patch', id, cloneForIpc(patch)),
+  renderMaster: (id, wav, chainHash) =>
+    ipcRenderer.invoke('mytunes:generations:renderMaster', id, wav, chainHash),
   setGenerationFrozen: (id, frozen) =>
     ipcRenderer.invoke('mytunes:generations:setFrozen', id, frozen),
   forkGeneration: (generationId, name) =>

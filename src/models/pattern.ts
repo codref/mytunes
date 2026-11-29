@@ -122,26 +122,41 @@ export interface PatternSong {
   rights?: SongRights;
 }
 
+/** A named production or performance direction, injected into the lyric sheet. */
+export interface LyricEffect {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export function createLyricEffect(partial?: Partial<LyricEffect>): LyricEffect {
+  return {
+    id: partial?.id ?? crypto.randomUUID(),
+    name: partial?.name?.trim() || 'Effect',
+    description: partial?.description ?? '',
+  };
+}
+
 export interface Pattern {
   id: string;
   name: string;
   song: PatternSong;
   lyrics: { text: string; source: LyricsSource };
   slots: BandSlot[];
+  /** Registered effects. Chips point at these and can be dropped more than once. */
+  effects: LyricEffect[];
   compiledPrompt?: string;
   lyriaMode: LyriaMode;
   /** sections = lyric tags; timeline = [mm:ss] intensity blocks. */
   compositionMode?: CompositionMode;
+  /**
+   * When true, enabled voices and instruments are compiled into the lyric
+   * prompt and shown as editable chips on the Lyrics tab.
+   */
+  dynamicLyricComposition?: boolean;
 }
 
-export const BAND_SLOT_IDS: BandSlotId[] = [
-  'vocals',
-  'drums',
-  'bass',
-  'guitars',
-  'keys',
-  'other',
-];
+export const BAND_SLOT_IDS: BandSlotId[] = ['vocals', 'drums', 'bass', 'guitars', 'keys', 'other'];
 
 export const DEFAULT_STRUCTURE = [
   '[Intro]',
@@ -397,8 +412,10 @@ export function createDefaultPattern(
     song: { ...baseSong, ...partial?.song },
     lyrics: partial?.lyrics ?? { text: '', source: 'manual' },
     slots: partial?.slots ?? BAND_SLOT_IDS.map(defaultSlot),
+    effects: partial?.effects ?? [],
     lyriaMode: partial?.lyriaMode ?? defaults?.lyriaMode ?? 'clip',
     compositionMode: partial?.compositionMode ?? DEFAULT_COMPOSITION_MODE,
+    dynamicLyricComposition: partial?.dynamicLyricComposition ?? false,
   };
   normalizePattern(pattern);
   if (partial?.compiledPrompt) {
@@ -504,10 +521,32 @@ export function normalizePattern(pattern: Pattern): Pattern {
   if (pattern.compositionMode !== 'timeline' && pattern.compositionMode !== 'sections') {
     pattern.compositionMode = DEFAULT_COMPOSITION_MODE;
   }
+  if (typeof pattern.dynamicLyricComposition !== 'boolean') {
+    pattern.dynamicLyricComposition = false;
+  }
+  normalizeLyricEffects(pattern);
   for (const slot of pattern.slots) {
     if (slot.id === 'vocals') ensureVocalVoices(slot);
   }
   return pattern;
+}
+
+/** Fill missing effect fields without replacing the array on every compile. */
+export function normalizeLyricEffects(pattern: Pattern): void {
+  if (!Array.isArray(pattern.effects)) {
+    pattern.effects = [];
+    return;
+  }
+  for (let index = pattern.effects.length - 1; index >= 0; index -= 1) {
+    const effect = pattern.effects[index];
+    if (!effect || typeof effect !== 'object') {
+      pattern.effects.splice(index, 1);
+      continue;
+    }
+    if (!effect.id) effect.id = crypto.randomUUID();
+    if (typeof effect.name !== 'string' || !effect.name.trim()) effect.name = 'Effect';
+    if (typeof effect.description !== 'string') effect.description = '';
+  }
 }
 
 export function getSlot(pattern: Pattern, id: BandSlotId): BandSlot {

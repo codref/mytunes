@@ -45,7 +45,8 @@ function meterGuidance(timeSignature: string, bpm: number): string {
   } else if (beats === 5 || beats === 7) {
     lineHint = `Respect the uneven ${sig} pulse; group syllables so phrase ends land on bar lines, not mid-bar dumps.`;
   } else if (beats === 2 && division === 4) {
-    lineHint = 'Write short, punchy lines of about 1–2 bars (2–4 beats) with a march-like strong–weak feel.';
+    lineHint =
+      'Write short, punchy lines of about 1–2 bars (2–4 beats) with a march-like strong–weak feel.';
   }
   return `Meter: ${sig} at ${bpm} BPM. ${lineHint}`;
 }
@@ -129,6 +130,7 @@ Goals:
 - Match tone to mood (${song.mood}) and genre (${song.genre}); keep language as ${song.language}.
 - Tighten awkward phrasing; keep refrains landing on the downbeat when possible.
 - Keep parenthetical stage directions if present.
+- Keep {{singer|...}}, {{pace|...}}, {{instrument|...}}, {{key|...}}, {{intensity|...}}, and {{effect|...}} tokens exactly as written, in the same place. Do not turn them into sung words.
 
 Current lyrics:
 ${draft}

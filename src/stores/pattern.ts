@@ -23,6 +23,7 @@ import { toIpcPayload } from '@/models/ipc';
 import {
   clampIntensity,
   createDefaultPattern,
+  createLyricEffect,
   createTimelineSegment,
   createVocalVoice,
   ensureVocalVoices,
@@ -32,6 +33,7 @@ import {
   syncLeadVoiceFromKnobs,
   syncVocalKnobsFromLead,
   type BandSlotId,
+  type LyricEffect,
   type LyriaMode,
   type Pattern,
   type TimelineSegment,
@@ -47,11 +49,17 @@ export const usePatternStore = defineStore('pattern', () => {
   const lastError = ref<string | null>(null);
   const lastSoftPatches = ref<SoftPatch[]>([]);
 
-
   const mode = computed({
     get: () => pattern.value.lyriaMode,
     set: (v: LyriaMode) => {
       pattern.value.lyriaMode = v;
+    },
+  });
+
+  const dynamicLyricComposition = computed({
+    get: () => pattern.value.dynamicLyricComposition === true,
+    set: (on: boolean) => {
+      pattern.value.dynamicLyricComposition = on;
     },
   });
 
@@ -113,6 +121,24 @@ export const usePatternStore = defineStore('pattern', () => {
         name: name?.trim() || (index === 2 ? 'Harmony' : `Voice ${index}`),
       }),
     );
+  }
+
+  function addLyricEffect(name?: string) {
+    const effect = createLyricEffect({ name: name?.trim() || 'Effect' });
+    pattern.value.effects.push(effect);
+    return effect;
+  }
+
+  function updateLyricEffect(id: string, patch: Partial<Pick<LyricEffect, 'name' | 'description'>>) {
+    const effect = pattern.value.effects.find((item) => item.id === id);
+    if (!effect) return;
+    if (patch.name !== undefined) effect.name = patch.name;
+    if (patch.description !== undefined) effect.description = patch.description;
+  }
+
+  function removeLyricEffect(id: string) {
+    const index = pattern.value.effects.findIndex((item) => item.id === id);
+    if (index >= 0) pattern.value.effects.splice(index, 1);
   }
 
   function removeVocalVoice(voiceId: string) {
@@ -454,6 +480,7 @@ export const usePatternStore = defineStore('pattern', () => {
     lastError,
     lastSoftPatches,
     mode,
+    dynamicLyricComposition,
     recompileLocal,
     setSlotEnabled,
     setSlotKnob,
@@ -462,6 +489,9 @@ export const usePatternStore = defineStore('pattern', () => {
     updateVocalVoice,
     addVocalVoice,
     removeVocalVoice,
+    addLyricEffect,
+    updateLyricEffect,
+    removeLyricEffect,
     loadPattern,
     bootstrapFromSettings,
     resetPattern,

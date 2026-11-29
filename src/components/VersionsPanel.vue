@@ -90,6 +90,7 @@
             @fork="onFork(g)"
             @export-tune="onExportTune(g)"
             @export-video="onExportVideo(g)"
+            @master="onMaster(g)"
             @update:notes="(text) => onNotes(g, text)"
             @drag-start="onDragStart"
             @drag-end="onDragEnd"
@@ -102,7 +103,7 @@
     </div>
 
     <div class="versions-drawer__hint text-caption text-grey-6 q-pa-sm">
-      Drag takes into folders. Expand for notes, Freeze (to album), Restore, Fork, and export.
+      Drag takes into folders. Expand for notes, Master, Freeze, Restore, Fork, and export.
     </div>
 
     <VideoExportDialog
@@ -126,14 +127,17 @@ import { useQuasar } from 'quasar';
 import FreezeVersionDialog from '@/components/FreezeVersionDialog.vue';
 import VersionCard from '@/components/VersionCard.vue';
 import VideoExportDialog from '@/components/VideoExportDialog.vue';
+import { primeMasterAudio } from '@/audio/masterSession';
 import type { GenerationRecord } from '@/models/generation';
 import { UNFILED_FOLDER_ID } from '@/models/versionLayout';
 import type { VideoExportOptions } from '@/models/videoExport';
 import { useLibraryStore } from '@/stores/library';
+import { useUiStore } from '@/stores/ui';
 import { useVersionLayoutStore } from '@/stores/versionLayout';
 
 const $q = useQuasar();
 const library = useLibraryStore();
+const ui = useUiStore();
 const layout = useVersionLayoutStore();
 
 const { songGenerations, currentGeneration } = storeToRefs(library);
@@ -294,6 +298,12 @@ async function onNotes(g: GenerationRecord, text: string): Promise<void> {
   } finally {
     savingNotesId.value = null;
   }
+}
+
+function onMaster(g: GenerationRecord): void {
+  primeMasterAudio.value?.();
+  library.auditionGeneration(g);
+  ui.openMasterRack();
 }
 
 async function onRecall(g: GenerationRecord): Promise<void> {

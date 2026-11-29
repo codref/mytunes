@@ -31,6 +31,7 @@ Desktop music studio that turns band-style knobs, lyrics, and arrangement into a
 - Multi-voice vocals with `[Voice: Name]` lyric tags
 - Section-based or timed-timeline composition
 - Version history with recall / fork from prior takes
+- Stereo master rack (EQ, width, dynamics, delay, reverb) rendered to a separate MP3 beside the Lyria take
 - Waveform MP4 + SRT export
 - Per-song Rights tab (composer, copyright, SPDX license; default CC BY-SA 4.0; optional dual license)
 - Portable `.tune` archives (song source + optional cover + takes) via Export / Load

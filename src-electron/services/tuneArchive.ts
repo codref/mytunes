@@ -2,16 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import type { GenerationRecord } from '../../src/models/generation';
+import { hashChain, normalizeMaster, type MasterState } from '../../src/models/masterRack';
 import { normalizePattern, type Pattern } from '../../src/models/pattern';
 import { createSong, type Song } from '../../src/models/song';
-import {
-  attachCoverUrl,
-  readCoverBytes,
-  writeCoverJpeg,
-} from './coverStore';
+import { attachCoverUrl, readCoverBytes, writeCoverJpeg } from './coverStore';
 import {
   findGenerationById,
   generationsDir,
+  getFreshMasterAudioPath,
   getGenerationAudioPath,
   loadGenerations,
 } from './generationStore';
@@ -44,8 +42,29 @@ export interface ImportTuneResult {
 
 const SCHEMA = 'mytunes';
 
+function portableMaster(g: GenerationRecord): MasterState | undefined {
+  const master = normalizeMaster(g.master);
+  if (!master) return undefined;
+  if (!getFreshMasterAudioPath(g.id)) {
+    if (!master.chain.length && master.monitor === 'off') return undefined;
+    return {
+      chain: master.chain,
+      monitor: master.monitor,
+      updatedAt: master.updatedAt,
+    };
+  }
+  return master;
+}
+
+function importedMasterState(raw: unknown): MasterState | null {
+  return normalizeMaster(raw);
+}
+
 function sanitizeFilename(name: string): string {
-  const cleaned = name.replace(/[^\w\s.-]+/g, '').trim().replace(/\s+/g, '-');
+  const cleaned = name
+    .replace(/[^\w\s.-]+/g, '')
+    .trim()
+    .replace(/\s+/g, '-');
   return cleaned.slice(0, 80) || 'song';
 }
 
@@ -61,9 +80,9 @@ function hasCreditText(rights: Pattern['song']['rights'] | undefined): boolean {
   if (!rights) return false;
   return Boolean(
     rights.composers?.trim() ||
-      rights.lyricists?.trim() ||
-      rights.copyrightHolder?.trim() ||
-      rights.notice?.trim(),
+    rights.lyricists?.trim() ||
+    rights.copyrightHolder?.trim() ||
+    rights.notice?.trim(),
   );
 }
 
@@ -107,10 +126,7 @@ async function writeTuneArchive(
   const songDisk: Song = { ...song };
   delete songDisk.coverFileUrl;
   zip.file('song.json', JSON.stringify(songDisk, null, 2));
-  zip.file(
-    'prompt/compiled.txt',
-    (song.pattern.compiledPrompt ?? '').trim() + '\n',
-  );
+  zip.file('prompt/compiled.txt', (song.pattern.compiledPrompt ?? '').trim() + '\n');
   zip.file('legal/license-primary.txt', resolveLicenseText(primary));
   if (secondary) {
     zip.file('legal/license-secondary.txt', resolveLicenseText(secondary));
@@ -126,14 +142,20 @@ async function writeTuneArchive(
     } = { ...g };
     delete rest.audioPath;
     delete rest.audioFileUrl;
+    const master = portableMaster(g);
+    if (master) rest.master = master;
+    else delete rest.master;
     return rest;
   });
   zip.file('generations/index.json', JSON.stringify(portableGens, null, 2));
 
   for (const g of gens) {
     const audio = getGenerationAudioPath(g.id);
-    if (!audio) continue;
-    zip.file(`generations/${g.id}.mp3`, fs.readFileSync(audio));
+    if (audio) zip.file(`generations/${g.id}.mp3`, fs.readFileSync(audio));
+    const masterAudio = getFreshMasterAudioPath(g.id);
+    if (masterAudio) {
+      zip.file(`generations/${g.id}.master.mp3`, fs.readFileSync(masterAudio));
+    }
   }
 
   const buf = await zip.generateAsync({
@@ -234,16 +256,16 @@ export async function importTune(srcPath: string): Promise<ImportTuneResult> {
   }
 
   const newSongId = crypto.randomUUID();
-  const pattern = normalizePattern(
-    JSON.parse(JSON.stringify(imported.pattern)) as Song['pattern'],
-  );
+  const pattern = normalizePattern(JSON.parse(JSON.stringify(imported.pattern)) as Song['pattern']);
   pattern.id = newSongId;
 
   const gensRaw = await zip.file('generations/index.json')?.async('string');
-  let archivedGens: Array<Omit<GenerationRecord, 'audioPath' | 'audioFileUrl'> & {
-    audioPath?: string;
-    audioFileUrl?: string;
-  }> = [];
+  let archivedGens: Array<
+    Omit<GenerationRecord, 'audioPath' | 'audioFileUrl'> & {
+      audioPath?: string;
+      audioFileUrl?: string;
+    }
+  > = [];
   if (gensRaw?.trim()) {
     try {
       archivedGens = JSON.parse(gensRaw) as typeof archivedGens;
@@ -289,8 +311,7 @@ export async function importTune(srcPath: string): Promise<ImportTuneResult> {
     const newId = idMap.get(g.id);
     if (!newId) continue;
 
-    const audioEntry =
-      zip.file(`generations/${g.id}.mp3`) ?? zip.file(`generations/${newId}.mp3`);
+    const audioEntry = zip.file(`generations/${g.id}.mp3`) ?? zip.file(`generations/${newId}.mp3`);
     const audioPath = path.join(dir, `${newId}.mp3`);
     if (audioEntry) {
       const bytes = await audioEntry.async('nodebuffer');
@@ -324,6 +345,26 @@ export async function importTune(srcPath: string): Promise<ImportTuneResult> {
     if (g.userNotes) record.userNotes = g.userNotes;
     if (g.lyricsMatchScore != null) record.lyricsMatchScore = g.lyricsMatchScore;
     if (g.lyricsMismatch != null) record.lyricsMismatch = g.lyricsMismatch;
+    const importedMaster = importedMasterState(g.master);
+    if (importedMaster) {
+      const masterEntry = zip.file(`generations/${g.id}.master.mp3`);
+      const fresh =
+        Boolean(importedMaster.renderedHash) &&
+        importedMaster.renderedHash === hashChain(importedMaster.chain);
+      if (masterEntry && fresh) {
+        fs.writeFileSync(
+          path.join(dir, `${newId}.master.mp3`),
+          await masterEntry.async('nodebuffer'),
+        );
+        record.master = importedMaster;
+      } else if (importedMaster.chain.length || importedMaster.monitor !== 'off') {
+        record.master = {
+          chain: importedMaster.chain,
+          monitor: importedMaster.monitor,
+          updatedAt: importedMaster.updatedAt,
+        };
+      }
+    }
 
     if (!fs.existsSync(audioPath)) {
       // Keep record even without audio so knobs/prompt history survive.
@@ -334,24 +375,16 @@ export async function importTune(srcPath: string): Promise<ImportTuneResult> {
 
   if (added.length) {
     const next = [...added, ...existing].slice(0, 200);
-    fs.writeFileSync(
-      path.join(dir, 'index.json'),
-      JSON.stringify(next, null, 2),
-      'utf8',
-    );
+    fs.writeFileSync(path.join(dir, 'index.json'), JSON.stringify(next, null, 2), 'utf8');
   }
 
   return { song: savedSong, generationCount: added.length };
 }
 
 function findCoverEntry(zip: JSZip, manifestCover?: string): JSZip.JSZipObject | null {
-  const candidates = [
-    manifestCover,
-    'cover.jpg',
-    'cover.jpeg',
-    'cover.png',
-    'cover.webp',
-  ].filter((p): p is string => Boolean(p?.trim()));
+  const candidates = [manifestCover, 'cover.jpg', 'cover.jpeg', 'cover.png', 'cover.webp'].filter(
+    (p): p is string => Boolean(p?.trim()),
+  );
 
   for (const name of candidates) {
     const normalized = name.replace(/^\.\//, '').replace(/^\/+/, '');

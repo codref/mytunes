@@ -22,7 +22,7 @@
 
     <q-separator dark />
 
-    <q-tab-panels v-model="tab" animated class="bg-transparent q-pt-md">
+    <q-tab-panels v-model="tab" animated keep-alive class="bg-transparent q-pt-md">
       <q-tab-panel name="song" class="q-pa-none">
         <div class="mt-knob-row">
           <PresetBar kind="song" label="Song preset" />
@@ -45,6 +45,17 @@
             :options="compositionOptions"
             class="composition-toggle"
           />
+          <div>
+            <q-toggle
+              v-model="dynamicLyricComposition"
+              color="primary"
+              label="Dynamic lyric composition"
+            />
+            <div class="text-caption text-grey-5">
+              Drop vocals, instruments, effects, pace, key, and intensity into the lyric sheet. Each
+              part is defined once and can be injected many times.
+            </div>
+          </div>
           <HistoryInput
             v-model="pattern.song.genre"
             :field="FIELD_GENRE"
@@ -64,23 +75,11 @@
           <div class="band-meter-row">
             <div>
               <div class="mt-label">BPM {{ pattern.song.bpm }}</div>
-              <q-slider
-                v-model="pattern.song.bpm"
-                :min="60"
-                :max="180"
-                color="primary"
-                label
-              />
+              <q-slider v-model="pattern.song.bpm" :min="60" :max="180" color="primary" label />
             </div>
             <div>
               <div class="mt-label">Energy {{ pattern.song.energy }}</div>
-              <q-slider
-                v-model="pattern.song.energy"
-                :min="0"
-                :max="100"
-                color="primary"
-                label
-              />
+              <q-slider v-model="pattern.song.energy" :min="0" :max="100" color="primary" label />
             </div>
           </div>
           <div class="band-meter-row">
@@ -151,7 +150,8 @@
               :model-value="!!pattern.song.auto?.structure"
               color="primary"
               dense
-              label="Auto" :disable="compositionMode === 'timeline'"
+              label="Auto"
+              :disable="compositionMode === 'timeline'"
               @update:model-value="setAuto('structure', $event)"
             />
           </div>
@@ -177,15 +177,12 @@
               :model-value="!!pattern.song.auto?.durationHint"
               color="primary"
               dense
-              label="Auto" :disable="pattern.lyriaMode !== 'full'"
+              label="Auto"
+              :disable="pattern.lyriaMode !== 'full'"
               @update:model-value="setAuto('durationHint', $event)"
             />
           </div>
-          <q-toggle
-            v-model="pattern.song.instrumental"
-            color="primary"
-            label="Instrumental only"
-          />
+          <q-toggle v-model="pattern.song.instrumental" color="primary" label="Instrumental only" />
         </div>
       </q-tab-panel>
 
@@ -246,11 +243,7 @@
             dense
             label="Custom primary SPDX / license id"
           />
-          <q-toggle
-            v-model="dualLicense"
-            color="primary"
-            label="Dual license"
-          />
+          <q-toggle v-model="dualLicense" color="primary" label="Dual license" />
           <div class="mt-label text-grey-5">{{ dualLicenseHint }}</div>
           <q-select
             v-if="dualLicense"
@@ -365,7 +358,7 @@ import TimelinePanel from '@/components/TimelinePanel.vue';
 
 const tab = ref('song');
 const patternStore = usePatternStore();
-const { pattern } = storeToRefs(patternStore);
+const { pattern, dynamicLyricComposition } = storeToRefs(patternStore);
 
 const languages = [...LYRIA_LANGUAGES];
 const licenseSelectOptions = [...LICENSE_SELECT_OPTIONS];

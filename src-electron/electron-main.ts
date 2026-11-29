@@ -1,10 +1,7 @@
 import { BrowserWindow, app, protocol } from 'electron';
 import path from 'node:path';
 import os from 'node:os';
-import {
-  registerQuasarRuntime,
-  resolveElectronAssetsPath,
-} from '#q-app/electron/main';
+import { registerQuasarRuntime, resolveElectronAssetsPath } from '#q-app/electron/main';
 import { loadEnvFile } from './services/env';
 import { registerAudioProtocol } from './services/generationStore';
 import { registerIpcHandlers } from './services/ipcHandlers';
@@ -28,6 +25,7 @@ protocol.registerSchemesAsPrivileged([
       standard: true,
       secure: true,
       supportFetchAPI: true,
+      corsEnabled: true,
       stream: true,
       bypassCSP: true,
     },

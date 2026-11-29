@@ -3,17 +3,10 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { app } from 'electron';
-import {
-  cuesToSrt,
-  resolveExportCues,
-  type CaptionCue,
-} from '../../src/models/captionCues';
+import { cuesToSrt, resolveExportCues, type CaptionCue } from '../../src/models/captionCues';
 import type { GenerationRecord } from '../../src/models/generation';
-import {
-  normalizeVideoExportOptions,
-  type VideoExportOptions,
-} from '../../src/models/videoExport';
-import { findGenerationById, getGenerationAudioPath } from './generationStore';
+import { normalizeVideoExportOptions, type VideoExportOptions } from '../../src/models/videoExport';
+import { findGenerationById, getDeliveryAudioPath } from './generationStore';
 
 const require = createRequire(import.meta.url);
 
@@ -95,8 +88,7 @@ function runFfmpeg(
       errBuf += text;
       const timeMatch = text.match(/time=(\d+):(\d+):(\d+(?:\.\d+)?)/);
       if (timeMatch && durationSec > 0) {
-        const t =
-          Number(timeMatch[1]) * 3600 + Number(timeMatch[2]) * 60 + Number(timeMatch[3]);
+        const t = Number(timeMatch[1]) * 3600 + Number(timeMatch[2]) * 60 + Number(timeMatch[3]);
         const pct = Math.min(99, Math.round((t / durationSec) * 100));
         onProgress?.(pct, 'Rendering waveform…');
       }
@@ -210,7 +202,7 @@ export async function exportGenerationVideo(
   if (!generation) {
     throw new Error('Generation not found');
   }
-  const audioPath = getGenerationAudioPath(generationId);
+  const audioPath = getDeliveryAudioPath(generationId);
   if (!audioPath) {
     throw new Error('Audio file missing for this version');
   }

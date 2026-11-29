@@ -6,6 +6,7 @@ import {
   type PatternSong,
   type VocalVoice,
 } from './pattern';
+import { expandLyricDecorations, stripLyricDecorations } from './lyricDecorations';
 import { formatTimelineBlock, sortTimeline } from './timeline';
 
 function energyLabel(energy: number): string {
@@ -39,6 +40,23 @@ function describeVoice(v: VocalVoice): string {
     `presence ${v.presence}/100`,
   ].filter(Boolean);
   return bits.join(', ');
+}
+
+function vocalRoster(slot: BandSlot): VocalVoice[] {
+  if (slot.voices?.length) return slot.voices;
+  return [
+    {
+      id: 'lead',
+      name: 'Lead',
+      style: String(slot.knobs.style ?? 'expressive'),
+      range: String(slot.knobs.range ?? 'mid'),
+      delivery: String(slot.knobs.delivery ?? 'melodic'),
+      presence: Number(slot.knobs.presence ?? 70),
+      notes: slot.notes,
+      gender: '',
+      timbre: '',
+    },
+  ];
 }
 
 /**
@@ -96,11 +114,7 @@ function arrangementLines(pattern: Pattern, stageNotes: string[]): string[] {
     lines.push(`Structure: ${song.structure.join(' -> ')}.`);
   }
 
-  if (
-    pattern.lyriaMode === 'full' &&
-    song.durationHint?.trim() &&
-    !song.auto?.durationHint
-  ) {
+  if (pattern.lyriaMode === 'full' && song.durationHint?.trim() && !song.auto?.durationHint) {
     lines.push(song.durationHint.trim());
   }
 
@@ -119,21 +133,7 @@ function arrangementLines(pattern: Pattern, stageNotes: string[]): string[] {
   lines.push(`Language: ${song.language}.`);
   const vocals = slots.find((s) => s.id === 'vocals');
   if (vocals?.enabled) {
-    const voices: VocalVoice[] = vocals.voices?.length
-      ? vocals.voices
-      : [
-          {
-            id: 'lead',
-            name: 'Lead',
-            style: String(vocals.knobs.style ?? 'expressive'),
-            range: String(vocals.knobs.range ?? 'mid'),
-            delivery: String(vocals.knobs.delivery ?? 'melodic'),
-            presence: Number(vocals.knobs.presence ?? 70),
-            notes: vocals.notes,
-            gender: '',
-            timbre: '',
-          },
-        ];
+    const voices = vocalRoster(vocals);
     if (voices.length === 1) {
       const v = voices[0]!;
       lines.push(`Vocals: ${v.name} — ${describeVoice(v)}.`);
@@ -184,7 +184,7 @@ export function buildSongTheme(song: PatternSong, sungLyrics: string): string[] 
   const hooks = sungLyrics
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('['))
+    .filter((l) => l && !l.startsWith('[') && !l.includes('{{'))
     .slice(0, 4);
   const keywords = lyricFingerprints(sungLyrics).slice(0, 10);
 
@@ -213,6 +213,32 @@ function formatLyricsBlock(sungLyrics: string): string {
   return `Lyrics:\n${body}`;
 }
 
+/** Inline decorations are the prompt. Band-slot prose is left out so it does not fight them. */
+function compileDynamicLyrics(pattern: Pattern): string {
+  const { song, lyrics } = pattern;
+  const expanded = expandLyricDecorations(lyrics.text, pattern);
+  const { sungLyrics, stageNotes } = splitLyricStageDirections(expanded);
+  const body = (sungLyrics || expanded).trim();
+  const lines = [
+    `Song context: an original ${song.mood} ${song.genre} piece in ${song.language}.`,
+    'Follow the directions written into the lyrics for who sings, the pace, the key, and which instruments enter.',
+  ];
+  if (/\bsingers at once\b/.test(body)) {
+    lines.push(
+      'Where the sheet says singers at once, every named voice sings that passage together. Do not give the line to only one of them.',
+    );
+  }
+  lines.push('', 'Source lyrics (adapt minimally if needed):', formatLyricsBlock(body));
+  const short = stageNotes
+    .map((note) => note.replace(/\s+/g, ' ').trim())
+    .filter((note) => note.length > 0 && note.length < 80)
+    .slice(0, 6);
+  if (short.length) {
+    lines.push('', `Arrangement cues: ${short.join('; ')}.`);
+  }
+  return lines.join('\n').trim();
+}
+
 export type CompilePromptOptions = {
   /** Put Lyrics: before arrangement (better fidelity for custom sheets). */
   lyricsFirst?: boolean;
@@ -231,14 +257,16 @@ export function compilePrompt(pattern: Pattern, options?: CompilePromptOptions):
   if (!hasLyrics) {
     const lines = arrangementLines(pattern, []);
     if (!song.instrumental) {
-      lines.push(
-        `Song context: an original ${song.mood} ${song.genre} song in ${song.language}.`,
-      );
+      lines.push(`Song context: an original ${song.mood} ${song.genre} song in ${song.language}.`);
       lines.push(
         `Theme for lyrics: invent fitting original words for this mood and genre (no famous rhymes or real artist references).`,
       );
     }
     return lines.join('\n').trim();
+  }
+
+  if (pattern.dynamicLyricComposition === true) {
+    return compileDynamicLyrics(pattern);
   }
 
   const { sungLyrics, stageNotes } = splitLyricStageDirections(lyrics.text);
@@ -260,7 +288,13 @@ export function compilePrompt(pattern: Pattern, options?: CompilePromptOptions):
       .trim();
   }
 
-  return [...theme, ...music, '', 'Source lyrics (adapt minimally if needed):', formatLyricsBlock(sung)]
+  return [
+    ...theme,
+    ...music,
+    '',
+    'Source lyrics (adapt minimally if needed):',
+    formatLyricsBlock(sung),
+  ]
     .join('\n')
     .trim();
 }
@@ -311,7 +345,7 @@ export function lyricFingerprints(text: string): string[] {
     'no',
     'yes',
   ]);
-  const words = text
+  const words = stripLyricDecorations(text)
     .toLowerCase()
     .replace(/\[[^\]]*]/g, ' ')
     .replace(/[^a-z0-9'\s]/g, ' ')

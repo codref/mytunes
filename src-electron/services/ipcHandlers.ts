@@ -34,7 +34,8 @@ import {
   deletePattern,
   loadPattern,
 } from './generationStore';
-import type { GenerationRecord } from '../../src/models/generation';
+import type { MasterState } from '../../src/models/masterRack';
+import { renderGenerationMaster, wavBuffer } from './masterRender';
 import {
   generateLyriaMusic,
   getActiveBackend,
@@ -64,10 +65,7 @@ import {
   removeAlbumImage,
   saveAlbum,
 } from './albumStore';
-import {
-  defaultAlbumExportFilename,
-  exportAlbumZip,
-} from './albumArchive';
+import { defaultAlbumExportFilename, exportAlbumZip } from './albumArchive';
 import {
   attachAlbumCoverUrl,
   attachCoverUrl,
@@ -150,6 +148,7 @@ const channels = [
   'mytunes:budget:check',
   'mytunes:generations:list',
   'mytunes:generations:patch',
+  'mytunes:generations:renderMaster',
   'mytunes:generations:fork',
   'mytunes:generations:exportVideo',
   'mytunes:generations:exportTune',
@@ -562,8 +561,14 @@ export function registerIpcHandlers(): void {
     return loadGenerations(filter.songId ? { songId: filter.songId } : undefined);
   });
   handle('mytunes:generations:patch', (_e, id, patchRaw) => {
-    const patch = (patchRaw ?? {}) as Partial<Pick<GenerationRecord, 'userNotes'>>;
-    return patchGeneration(String(id), patch);
+    const patch = (patchRaw ?? {}) as { userNotes?: string; master?: MasterState | null };
+    const next: { userNotes?: string; master?: MasterState | null } = {};
+    if (typeof patch.userNotes === 'string') next.userNotes = patch.userNotes;
+    if ('master' in patch) next.master = patch.master ?? null;
+    return patchGeneration(String(id), next);
+  });
+  handle('mytunes:generations:renderMaster', (_e, id, wavRaw, hashRaw) => {
+    return renderGenerationMaster(asIpcString(id), wavBuffer(wavRaw), asIpcString(hashRaw));
   });
   handle('mytunes:generations:fork', (_e, generationId, name) => {
     const result = cloneGenerationToSong(asIpcString(generationId), asIpcString(name));

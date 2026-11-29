@@ -1,4 +1,11 @@
-import { Type, type Content, type FunctionDeclaration, type Part } from '@google/genai';
+import {
+  ThinkingLevel,
+  Type,
+  type Content,
+  type FunctionDeclaration,
+  type GenerateContentConfig,
+  type Part,
+} from '@google/genai';
 import type {
   AssistantPatch,
   HardPatch,
@@ -833,6 +840,31 @@ function historyToContents(
   return contents;
 }
 
+/**
+ * Gemini 3 thinking replies often stop with a continuation token. The SDK
+ * follows those with no hop limit, so a turn can sit on "Thinking…" forever.
+ * One request, a low thinking level, and the caller's abort signal instead.
+ */
+function assistantModelConfig(
+  model: string,
+  signal: AbortSignal | undefined,
+  withTools: boolean,
+): GenerateContentConfig {
+  const config: GenerateContentConfig = {
+    systemInstruction: SYSTEM_PROMPT,
+    temperature: 0.6,
+    automaticContinuation: false,
+    ...(signal ? { abortSignal: signal } : {}),
+  };
+  if (/gemini-3/i.test(model)) {
+    config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+  }
+  if (withTools) {
+    config.tools = [{ functionDeclarations: TOOLS }];
+  }
+  return config;
+}
+
 function throwIfAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
     const err = new Error('Assistant turn cancelled');
@@ -875,11 +907,7 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Assis
     const response = await ai.models.generateContent({
       model,
       contents,
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.6,
-        tools: [{ functionDeclarations: TOOLS }],
-      },
+      config: assistantModelConfig(model, input.signal, true),
     });
 
     costUsd += estimateFlashCost(usageFromResponse(response.usageMetadata));
@@ -933,10 +961,7 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Assis
     const response = await ai.models.generateContent({
       model,
       contents,
-      config: {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.6,
-      },
+      config: assistantModelConfig(model, input.signal, false),
     });
     costUsd += estimateFlashCost(usageFromResponse(response.usageMetadata));
     finalText = (response.text ?? '').trim();

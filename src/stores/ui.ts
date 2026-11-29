@@ -20,6 +20,7 @@ export const useUiStore = defineStore('ui', () => {
   /** Left library/versions sidebar: open panel vs thin rail. */
   const leftOpen = ref(true);
   const leftMode = ref<LeftDrawerMode>(readLeftMode());
+  const masterRackOpen = ref(false);
 
   /** @deprecated Prefer leftOpen — kept as alias for gradual migration. */
   const versionsOpen = leftOpen;
@@ -56,16 +57,22 @@ export const useUiStore = defineStore('ui', () => {
     leftOpen.value = true;
   }
 
+  function openMasterRack(): void {
+    masterRackOpen.value = true;
+  }
+
   return {
     settingsOpen,
     leftOpen,
     leftMode,
     versionsOpen,
+    masterRackOpen,
     openSettings,
     toggleLeft,
     toggleVersions,
     setLeftMode,
     showLibrary,
     showVersions,
+    openMasterRack,
   };
 });

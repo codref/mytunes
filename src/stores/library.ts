@@ -1,8 +1,10 @@
 import { computed, ref } from 'vue';
 import { defineStore } from 'pinia';
+import { renderMasterWav } from '@/audio/renderMasterWav';
 import { patternFromGeneration, type GenerationRecord } from '@/models/generation';
 import { toIpcPayload } from '@/models/ipc';
 import { cleanReturnedLyrics } from '@/models/lyriaTranscript';
+import { hashChain, normalizeMaster, type MasterState } from '@/models/masterRack';
 import type { Pattern } from '@/models/pattern';
 import { createSong, type Song } from '@/models/song';
 import { useFieldHistoryStore } from '@/stores/fieldHistory';
@@ -21,6 +23,9 @@ export const useLibraryStore = defineStore('library', () => {
   const currentGeneration = ref<GenerationRecord | null>(null);
   const generating = ref(false);
   const recallWarning = ref<string | null>(null);
+  let masterSaveTimer: ReturnType<typeof setTimeout> | null = null;
+  let masterSaveRev = 0;
+  let masterSaveJob: { id: string; master: MasterState | null; rev: number } | null = null;
 
   const songGenerations = computed(() => {
     const songId = activeSong.value?.id;
@@ -247,6 +252,67 @@ export const useLibraryStore = defineStore('library', () => {
     return updated;
   }
 
+  function auditionGeneration(g: GenerationRecord): void {
+    currentGeneration.value = generations.value.find((item) => item.id === g.id) ?? g;
+  }
+
+  function stageMaster(id: string, master: MasterState): void {
+    const gen = generations.value.find((item) => item.id === id);
+    if (!gen) return;
+    // Persist in the background. The live preview ref is what the player hears,
+    // so a knob drag does not re-render the library on every pixel.
+    const snapshot = normalizeMaster(master);
+    const rev = ++masterSaveRev;
+    masterSaveJob = { id, master: snapshot, rev };
+    if (masterSaveTimer) clearTimeout(masterSaveTimer);
+    masterSaveTimer = setTimeout(() => {
+      void flushMasterSave();
+    }, 400);
+  }
+
+  async function flushMasterSave(): Promise<void> {
+    if (masterSaveTimer) {
+      clearTimeout(masterSaveTimer);
+      masterSaveTimer = null;
+    }
+    const job = masterSaveJob;
+    if (!job || !window.mytunes) return;
+    masterSaveJob = null;
+    const updated = await window.mytunes.patchGeneration(job.id, { master: job.master });
+    if (!updated || job.rev !== masterSaveRev) return;
+    applyGenerationUpdate(updated);
+  }
+
+  async function renderGenerationMaster(id: string): Promise<GenerationRecord> {
+    if (!window.mytunes) throw new Error('Electron bridge unavailable');
+    await flushMasterSave();
+    const gen = generations.value.find((item) => item.id === id);
+    if (!gen) throw new Error('Generation not found');
+    const master = normalizeMaster(gen.master);
+    if (!master || !master.chain.some((mod) => mod.enabled)) {
+      throw new Error('Add an active module before rendering');
+    }
+    const url = gen.audioFileUrl || gen.audioPath;
+    if (!url) throw new Error('Audio file missing for this version');
+    const wav = await renderMasterWav(url, master.chain);
+    const rev = masterSaveRev;
+    const updated = await window.mytunes.renderMaster(id, wav, hashChain(master.chain));
+    if (rev !== masterSaveRev) {
+      const local = generations.value.find((item) => item.id === id);
+      if (local?.master && updated.master?.renderedHash) {
+        const master: MasterState = {
+          ...local.master,
+          renderedHash: updated.master.renderedHash,
+        };
+        if (updated.master.renderedAt) master.renderedAt = updated.master.renderedAt;
+        applyGenerationUpdate({ ...local, master });
+      }
+    } else {
+      applyGenerationUpdate(updated);
+    }
+    return updated;
+  }
+
   async function updateGenerationNotes(id: string, notes: string): Promise<void> {
     if (!window.mytunes) throw new Error('Electron bridge unavailable');
     const updated = await window.mytunes.patchGeneration(id, { userNotes: notes });
@@ -405,6 +471,10 @@ export const useLibraryStore = defineStore('library', () => {
     freezeGeneration,
     unfreezeGeneration,
     recallGeneration,
+    auditionGeneration,
+    stageMaster,
+    flushMasterSave,
+    renderGenerationMaster,
     updateGenerationNotes,
     forkFromGeneration,
     generateMusic,

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { app, protocol } from 'electron';
 import type { CaptionCue } from '../../src/models/captionCues';
 import type { GenerationRecord } from '../../src/models/generation';
+import { hashChain, normalizeMaster, type MasterState } from '../../src/models/masterRack';
 import {
   createDefaultPattern,
   normalizePattern,
@@ -53,7 +54,48 @@ function normalizeGeneration(g: GenerationRecord): GenerationRecord {
   if (!g.audioFileUrl) {
     g.audioFileUrl = `${SCHEMA}://generation/${g.id}`;
   }
+  if (g.master) {
+    const master = normalizeMaster(g.master);
+    if (master) g.master = master;
+    else delete g.master;
+  }
   return g;
+}
+
+export type GenerationPatch = Partial<
+  Pick<
+    GenerationRecord,
+    | 'lyricsText'
+    | 'arrangementNotes'
+    | 'userNotes'
+    | 'lyricsMatchScore'
+    | 'lyricsMismatch'
+    | 'frozen'
+    | 'frozenAt'
+  >
+> & { master?: MasterState | null };
+
+export function masterAudioPath(id: string): string {
+  return path.join(generationsDir(), `${id}.master.mp3`);
+}
+
+function removeMasterFile(id: string): void {
+  const file = masterAudioPath(id);
+  if (fs.existsSync(file)) fs.rmSync(file);
+}
+
+/** Master MP3 only when the file matches the saved chain. */
+export function getFreshMasterAudioPath(id: string): string | null {
+  const rec = findGenerationById(id);
+  if (!rec?.master?.renderedHash) return null;
+  if (rec.master.renderedHash !== hashChain(rec.master.chain)) return null;
+  const file = masterAudioPath(id);
+  return fs.existsSync(file) ? file : null;
+}
+
+/** Fresh master when one exists, otherwise the Lyria take. */
+export function getDeliveryAudioPath(id: string): string | null {
+  return getFreshMasterAudioPath(id) ?? getGenerationAudioPath(id);
 }
 
 function saveIndex(records: GenerationRecord[]): void {
@@ -74,28 +116,36 @@ export function findGenerationById(id: string): GenerationRecord | undefined {
   return loadGenerations().find((g) => g.id === id);
 }
 
-export function patchGeneration(
-  id: string,
-  patch: Partial<
-    Pick<
-      GenerationRecord,
-      | 'lyricsText'
-      | 'arrangementNotes'
-      | 'userNotes'
-      | 'lyricsMatchScore'
-      | 'lyricsMismatch'
-      | 'frozen'
-      | 'frozenAt'
-    >
-  >,
-): GenerationRecord | null {
+export function patchGeneration(id: string, patch: GenerationPatch): GenerationRecord | null {
   const list = loadGenerations();
   const idx = list.findIndex((g) => g.id === id);
   if (idx < 0) return null;
-  const next = { ...list[idx]!, ...patch };
+  const { master, ...rest } = patch;
+  const next: GenerationRecord = { ...list[idx]!, ...rest };
+  if ('master' in patch) applyMasterField(next, master ?? null);
   list[idx] = next;
   saveIndex(list);
-  return next;
+  return normalizeGeneration(next);
+}
+
+function applyMasterField(record: GenerationRecord, master: MasterState | null): void {
+  if (!master) {
+    removeMasterFile(record.id);
+    delete record.master;
+    return;
+  }
+  const normalized = normalizeMaster(master);
+  if (!normalized || (normalized.chain.length === 0 && normalized.monitor === 'off')) {
+    removeMasterFile(record.id);
+    delete record.master;
+    return;
+  }
+  if (normalized.chain.length === 0) {
+    removeMasterFile(record.id);
+    delete normalized.renderedAt;
+    delete normalized.renderedHash;
+  }
+  record.master = normalized;
 }
 
 /** Mark a take as frozen (album-ready) or clear the freeze flag. */
@@ -187,9 +237,7 @@ export function getGenerationAudioPath(id: string): string | null {
 
 function patternFromSourceGeneration(source: GenerationRecord, name: string): Pattern {
   if (source.patternSnapshot) {
-    const pattern = normalizePattern(
-      JSON.parse(JSON.stringify(source.patternSnapshot)) as Pattern,
-    );
+    const pattern = normalizePattern(JSON.parse(JSON.stringify(source.patternSnapshot)) as Pattern);
     pattern.id = crypto.randomUUID();
     pattern.name = name;
     return pattern;
@@ -246,6 +294,20 @@ export function cloneGenerationToSong(
   if (source.captionCues?.length) generation.captionCues = source.captionCues;
   if (source.lyricsMatchScore != null) generation.lyricsMatchScore = source.lyricsMatchScore;
   if (source.lyricsMismatch != null) generation.lyricsMismatch = source.lyricsMismatch;
+  if (source.master) {
+    const master = normalizeMaster(JSON.parse(JSON.stringify(source.master)) as MasterState);
+    if (master) {
+      const srcMaster = masterAudioPath(source.id);
+      if (fs.existsSync(srcMaster)) {
+        fs.copyFileSync(srcMaster, masterAudioPath(newGenId));
+        generation.master = master;
+      } else {
+        delete master.renderedAt;
+        delete master.renderedHash;
+        if (master.chain.length || master.monitor !== 'off') generation.master = master;
+      }
+    }
+  }
 
   const song = createSong(pattern, {
     id: pattern.id,
@@ -278,6 +340,9 @@ export function registerAudioProtocol(): void {
       } else if (kind === 'album-cover') {
         const cover = getAlbumCoverPath(id);
         filePath = fs.existsSync(cover) ? cover : null;
+      } else if (kind === 'master') {
+        const master = masterAudioPath(id);
+        filePath = fs.existsSync(master) ? master : null;
       } else if (kind === 'album-image') {
         // pathname: /{albumId}/{imageId}
         const parts = id.split('/').filter(Boolean);
@@ -293,7 +358,13 @@ export function registerAudioProtocol(): void {
         callback({ error: -6 });
         return;
       }
-      callback({ path: filePath });
+      callback({
+        path: filePath,
+        headers: {
+          'Access-Control-Allow-Origin': '*',
+          'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Length, Content-Range',
+        },
+      });
     } catch {
       callback({ error: -2 });
     }
@@ -314,7 +385,9 @@ export function listPatterns(): Pattern[] {
   const patterns: Pattern[] = [];
   for (const file of files) {
     try {
-      patterns.push(normalizePattern(JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Pattern));
+      patterns.push(
+        normalizePattern(JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')) as Pattern),
+      );
     } catch {
       /* skip */
     }

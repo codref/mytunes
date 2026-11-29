@@ -7,7 +7,8 @@
           outline
           dense
           color="primary"
-          :loading="busy" :disable="pattern.song.instrumental || !pattern.lyrics.text.trim()"
+          :loading="busy"
+          :disable="pattern.song.instrumental || !pattern.lyrics.text.trim()"
           label="Check & fix"
           @click="onFix"
         >
@@ -24,7 +25,8 @@
           text-color="dark"
           unelevated
           dense
-          :loading="busy" :disable="pattern.song.instrumental"
+          :loading="busy"
+          :disable="pattern.song.instrumental"
           label="Generate lyrics"
           @click="onGenerate"
         />
@@ -33,7 +35,68 @@
     <q-banner v-if="pattern.song.instrumental" dense class="bg-grey-9 text-grey-4">
       Instrumental mode is on — lyrics will not be sent to Lyria.
     </q-banner>
+    <div>
+      <q-toggle
+        v-model="dynamicLyricComposition"
+        color="primary"
+        label="Dynamic lyric composition"
+      />
+      <div class="text-caption text-grey-5">
+        Inject a vocal, instrument, effect, pace, key, or intensity. Defining it once updates every
+        chip.
+      </div>
+    </div>
+    <div v-if="dynamicLyricComposition" class="lyric-effects">
+      <div class="row items-center justify-between">
+        <div class="mt-label">Effects</div>
+        <q-btn flat dense color="primary" icon="add" label="Add" @click="addEffect" />
+      </div>
+      <div v-if="!pattern.effects.length" class="text-caption text-grey-5">
+        Register a sound once, then type / to drop it into the sheet.
+      </div>
+      <div v-for="effect in pattern.effects" :key="effect.id" class="lyric-effect">
+        <div class="row items-start no-wrap q-gutter-xs">
+          <q-input
+            :model-value="effect.name"
+            class="col"
+            filled
+            dark
+            dense
+            label="Name"
+            @update:model-value="(v) => renameEffect(effect.id, String(v ?? ''))"
+          />
+          <q-btn
+            flat
+            dense
+            round
+            color="negative"
+            icon="close"
+            @click="removeEffect(effect.id)"
+          >
+            <q-tooltip>Remove this effect</q-tooltip>
+          </q-btn>
+        </div>
+        <q-input
+          :model-value="effect.description"
+          filled
+          dark
+          dense
+          autogrow
+          type="textarea"
+          label="What it does"
+          hint="completely dry vocal, zero reverb, whispered in the ear"
+          @update:model-value="(v) => describeEffect(effect.id, String(v ?? ''))"
+        />
+      </div>
+    </div>
+    <LyricDecoratedEditor
+      v-if="dynamicLyricComposition"
+      v-model="pattern.lyrics.text"
+      :disabled="pattern.song.instrumental"
+      @user-input="onManualEdit"
+    />
     <HistoryInput
+      v-else
       v-model="pattern.lyrics.text"
       :field="FIELD_LYRICS"
       class="lyrics-input"
@@ -43,7 +106,8 @@
       autogrow
       :input-style="{ minHeight: '180px', fontFamily: 'ui-monospace, monospace' }"
       label="Lyrics with [Verse] / [Chorus] / [Bridge]"
-      hint="Source lyrics + song theme go to Lyria; it may adapt wording slightly. Tag singers with [Voice: Lead] (names match the Vocals tab). Put long (stage directions) in parentheses." :disable="pattern.song.instrumental"
+      :hint="lyricsHint"
+      :disable="pattern.song.instrumental"
       @user-input="onManualEdit"
     />
 
@@ -91,6 +155,7 @@ import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
 import HistoryInput from '@/components/HistoryInput.vue';
+import LyricDecoratedEditor from '@/components/lyricDecor/LyricDecoratedEditor.vue';
 import LyricDiffView from '@/components/LyricDiffView.vue';
 import { FIELD_LYRICS } from '@/models/fieldHistory';
 import { useAssistantStore } from '@/stores/assistant';
@@ -105,7 +170,7 @@ const fieldHistory = useFieldHistoryStore();
 const assistantStore = useAssistantStore();
 const budgetStore = useBudgetStore();
 const library = useLibraryStore();
-const { pattern, busy } = storeToRefs(patternStore);
+const { pattern, busy, dynamicLyricComposition } = storeToRefs(patternStore);
 const { latestPendingLyricPatch } = storeToRefs(assistantStore);
 const { currentGeneration } = storeToRefs(library);
 
@@ -122,8 +187,27 @@ const returnedText = computed(() => currentGeneration.value?.lyricsText ?? '');
 
 const overlapScore = computed(() => currentGeneration.value?.lyricsMatchScore ?? null);
 
+const lyricsHint =
+  'Source lyrics + song theme go to Lyria; it may adapt wording slightly. Tag singers with [Voice: Lead] (names match the Vocals tab). Put long (stage directions) in parentheses.';
+
 function onManualEdit() {
   pattern.value.lyrics.source = 'manual';
+}
+
+function addEffect() {
+  patternStore.addLyricEffect();
+}
+
+function renameEffect(id: string, name: string) {
+  patternStore.updateLyricEffect(id, { name });
+}
+
+function describeEffect(id: string, description: string) {
+  patternStore.updateLyricEffect(id, { description });
+}
+
+function removeEffect(id: string) {
+  patternStore.removeLyricEffect(id);
 }
 
 function onAdopt(text: string) {
@@ -173,6 +257,20 @@ async function onFix() {
 .lyrics-input {
   min-width: 0;
   max-width: 100%;
+}
+
+.lyric-effects {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.lyric-effect {
+  display: grid;
+  gap: 0.45rem;
+  padding: 0.65rem;
+  border: 1px solid var(--mt-line);
+  border-radius: 6px;
+  background: #1d1d1d;
 }
 
 .lyrics-input :deep(.q-field__control),

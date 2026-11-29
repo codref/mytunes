@@ -72,9 +72,27 @@
           Heavy lyric rewrite (overlap
           {{ Math.round((currentGeneration.lyricsMatchScore ?? 0) * 100) }}%).
         </div>
+        <div
+          v-if="masterHint"
+          class="text-caption text-center"
+          :class="rackStatus === 'clean' ? 'text-grey-5' : 'text-amber-5'"
+        >
+          {{ masterHint }}
+        </div>
       </div>
 
       <div class="bottom-player__actions row items-center justify-end no-wrap q-gutter-xs">
+        <q-btn
+          flat
+          dense
+          size="sm"
+          :color="rackStatus === 'stale' || rackStatus === 'unrendered' ? 'amber-5' : 'grey-4'"
+          icon="tune"
+          :disable="!currentGeneration"
+          @click="openRack"
+        >
+          <q-tooltip>Master this take</q-tooltip>
+        </q-btn>
         <q-btn
           flat
           dense
@@ -139,13 +157,14 @@
       ref="audioEl"
       :key="currentGeneration?.id ?? 'none'"
       :src="audioSrc || undefined"
+      crossorigin="anonymous"
       preload="metadata"
       class="bottom-player__audio"
       @timeupdate="onTimeUpdate"
       @loadedmetadata="onLoadedMeta"
-      @play="playing = true"
-      @pause="playing = false"
-      @ended="playing = false"
+      @play="onPlay"
+      @pause="onPause"
+      @ended="onEnded"
     />
 
     <VideoExportDialog
@@ -156,6 +175,7 @@
       @export="onConfirmExportVideo"
     />
     <CoverCropDialog v-model="coverDialogOpen" :saving="coverBusy" @apply="onApplyCover" />
+    <MasterRackDialog v-model="masterRackOpen" />
   </div>
 </template>
 
@@ -164,18 +184,31 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useQuasar } from 'quasar';
 import CoverCropDialog from '@/components/CoverCropDialog.vue';
+import MasterRackDialog from '@/components/MasterRackDialog.vue';
 import VideoExportDialog from '@/components/VideoExportDialog.vue';
+import { usePlayerRack } from '@/audio/usePlayerRack';
+import {
+  previewClock,
+  previewLoop,
+  previewTransport,
+  primeMasterAudio,
+} from '@/audio/masterSession';
+import { masterExportHint, masterStatus } from '@/models/masterRack';
 import type { VideoExportOptions } from '@/models/videoExport';
 import { useLibraryStore } from '@/stores/library';
 import { usePatternStore } from '@/stores/pattern';
+import { useUiStore } from '@/stores/ui';
 
 const $q = useQuasar();
 const library = useLibraryStore();
 const patternStore = usePatternStore();
+const ui = useUiStore();
 const { currentGeneration, recallWarning, activeSong } = storeToRefs(library);
 const { pattern } = storeToRefs(patternStore);
+const { masterRackOpen } = storeToRefs(ui);
 
 const audioEl = ref<HTMLAudioElement | null>(null);
+const { resume: resumeRack } = usePlayerRack(audioEl);
 const playing = ref(false);
 const currentTime = ref(0);
 const duration = ref(0);
@@ -203,6 +236,8 @@ const exportDialogLabel = computed(() => {
   if (!g) return '';
   return `${g.patternName} · ${g.mode} · ${formatTime(g.createdAt)}`;
 });
+const rackStatus = computed(() => masterStatus(currentGeneration.value?.master));
+const masterHint = computed(() => masterExportHint(rackStatus.value));
 
 watch(
   () => currentGeneration.value?.id,
@@ -214,6 +249,25 @@ watch(
 );
 
 onMounted(() => {
+  primeMasterAudio.value = resumeRack;
+  previewTransport.value = {
+    play() {
+      const el = audioEl.value;
+      if (!el || !audioSrc.value) return;
+      resumeRack();
+      void el.play();
+    },
+    pause() {
+      audioEl.value?.pause();
+    },
+    seek(seconds: number) {
+      const el = audioEl.value;
+      if (!el) return;
+      el.currentTime = seconds;
+      currentTime.value = seconds;
+      publishClock();
+    },
+  };
   if (!window.mytunes) return;
   unsubExportProgress = window.mytunes.onExportVideoProgress((ev) => {
     if (exporting.value && currentGeneration.value?.id === ev.generationId) {
@@ -224,25 +278,82 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (primeMasterAudio.value === resumeRack) primeMasterAudio.value = null;
+  previewTransport.value = null;
+  previewLoop.value = null;
   unsubExportProgress?.();
   unsubExportProgress = null;
 });
 
+watch(masterRackOpen, (open) => {
+  if (open) publishClock();
+});
+
+function publishClock(): void {
+  const el = audioEl.value;
+  previewClock.value = {
+    current: el?.currentTime ?? 0,
+    duration: el && Number.isFinite(el.duration) ? el.duration : 0,
+    playing: Boolean(el && !el.paused),
+  };
+}
+
+function openRack(): void {
+  resumeRack();
+  masterRackOpen.value = true;
+}
+
 function togglePlay(): void {
   const el = audioEl.value;
   if (!el || !audioSrc.value) return;
+  resumeRack();
   if (el.paused) void el.play();
   else el.pause();
 }
 
+function onPlay(): void {
+  playing.value = true;
+  resumeRack();
+  publishClock();
+}
+
+function onPause(): void {
+  playing.value = false;
+  publishClock();
+}
+
+function onEnded(): void {
+  const el = audioEl.value;
+  const loop = previewLoop.value;
+  if (el && loop) {
+    el.currentTime = loop.start;
+    void el.play();
+    return;
+  }
+  playing.value = false;
+  publishClock();
+}
+
 function onTimeUpdate(): void {
-  if (scrubbing.value || !audioEl.value) return;
-  currentTime.value = audioEl.value.currentTime;
+  const el = audioEl.value;
+  const loop = previewLoop.value;
+  if (el && loop && el.currentTime >= loop.end - 0.05) {
+    el.currentTime = loop.start;
+  }
+  if (scrubbing.value || !el) return;
+  currentTime.value = el.currentTime;
+  if (masterRackOpen.value) publishClock();
 }
 
 function onLoadedMeta(): void {
   if (!audioEl.value) return;
   duration.value = Number.isFinite(audioEl.value.duration) ? audioEl.value.duration : 0;
+  const loop = previewLoop.value;
+  if (loop && duration.value > 0 && (loop.end > duration.value || loop.end <= loop.start)) {
+    const start = Math.min(loop.start, Math.max(0, duration.value - 12));
+    previewLoop.value = { start, end: Math.min(duration.value, start + 12) };
+  }
+  if (masterRackOpen.value) publishClock();
 }
 
 function onSeekPreview(value: number | null): void {

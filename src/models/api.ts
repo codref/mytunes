@@ -8,6 +8,7 @@ import type { BudgetState } from './budget';
 import type { ListChatModelsResult } from './chatModels';
 import type { ListLyriaModelsResult } from './lyriaModels';
 import type { GenerationRecord } from './generation';
+import type { MasterState } from './masterRack';
 import type { Pattern } from './pattern';
 import type { StudioPreset } from './presets';
 import type { AppSettingsPublic, AppSettingsUpdate, PatternDefaults } from './settings';
@@ -86,8 +87,10 @@ export interface MytunesApi {
   listGenerations: (filter?: { songId?: string }) => Promise<GenerationRecord[]>;
   patchGeneration: (
     id: string,
-    patch: Partial<Pick<GenerationRecord, 'userNotes'>>,
+    patch: Partial<Pick<GenerationRecord, 'userNotes'>> & { master?: MasterState | null },
   ) => Promise<GenerationRecord | null>;
+  /** Encode the take's rack to a 320 kbps MP3 beside the Lyria file. */
+  renderMaster: (id: string, wav: Uint8Array, chainHash: string) => Promise<GenerationRecord>;
   /** Mark a take as frozen (album-ready) or clear the freeze flag. */
   setGenerationFrozen: (id: string, frozen: boolean) => Promise<GenerationRecord>;
   forkGeneration: (
@@ -126,16 +129,10 @@ export interface MytunesApi {
   setAlbumCover: (albumId: string, jpegBase64: string) => Promise<Album>;
   clearAlbumCover: (albumId: string) => Promise<Album>;
   /** Add a booklet/photo image (raw base64 or data URL). Optional name hint from original file. */
-  addAlbumImage: (
-    albumId: string,
-    jpegBase64: string,
-    nameHint?: string,
-  ) => Promise<Album>;
+  addAlbumImage: (albumId: string, jpegBase64: string, nameHint?: string) => Promise<Album>;
   removeAlbumImage: (albumId: string, imageId: string) => Promise<Album>;
   /** Native save dialog → pack album MP3s + images into a ZIP. */
-  exportAlbumZip: (
-    albumId: string,
-  ) => Promise<
+  exportAlbumZip: (albumId: string) => Promise<
     | { canceled: true }
     | {
         canceled: false;

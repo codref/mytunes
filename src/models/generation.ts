@@ -1,4 +1,5 @@
 import type { CaptionCue } from './captionCues';
+import type { MasterState } from './masterRack';
 import type { LyriaMode, Pattern } from './pattern';
 
 export interface GenerationRecord {
@@ -33,6 +34,8 @@ export interface GenerationRecord {
   lyricsMismatch?: boolean;
   audioPath: string;
   audioFileUrl?: string;
+  /** Stereo master rack for this take. The Lyria MP3 stays the dry source. */
+  master?: MasterState;
 }
 
 /** Best-effort Pattern restore when an old generation has no snapshot. */

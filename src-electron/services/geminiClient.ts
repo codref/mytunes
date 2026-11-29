@@ -184,12 +184,11 @@ export async function flashGenerate(
   const response = await ai.models.generateContent({
     model,
     contents: prompt,
-    config: systemInstruction
-      ? {
-          systemInstruction,
-          temperature,
-        }
-      : { temperature },
+    config: {
+      temperature,
+      automaticContinuation: false,
+      ...(systemInstruction ? { systemInstruction } : {}),
+    },
   });
 
   const text = response.text ?? '';

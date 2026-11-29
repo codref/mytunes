@@ -2,12 +2,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { loadAlbum } from './albumStore';
+import { readAlbumCoverBytes, readAlbumImageBytes, readCoverBytes } from './coverStore';
 import {
-  readAlbumCoverBytes,
-  readAlbumImageBytes,
-  readCoverBytes,
-} from './coverStore';
-import { findGenerationById, getGenerationAudioPath } from './generationStore';
+  findGenerationById,
+  getDeliveryAudioPath,
+  getFreshMasterAudioPath,
+} from './generationStore';
 import { loadSong } from './songStore';
 
 export interface ExportAlbumZipResult {
@@ -20,7 +20,10 @@ export interface ExportAlbumZipResult {
 }
 
 function sanitizeFilename(name: string): string {
-  const cleaned = name.replace(/[^\w\s.-]+/g, '').trim().replace(/\s+/g, '-');
+  const cleaned = name
+    .replace(/[^\w\s.-]+/g, '')
+    .trim()
+    .replace(/\s+/g, '-');
   return cleaned.slice(0, 80) || 'untitled';
 }
 
@@ -64,19 +67,20 @@ export async function exportAlbumZip(
     }
     usedTrackNames.add(fileStem.toLowerCase());
 
-    const audio = getGenerationAudioPath(generationId);
+    const audio = getDeliveryAudioPath(generationId);
+    const mastered = Boolean(getFreshMasterAudioPath(generationId));
     if (!audio || !fs.existsSync(audio)) {
       skippedTracks += 1;
-      tracklistLines.push(
-        `  ${padIndex(trackOrdinal)}. ${title}  [MISSING AUDIO]`,
-      );
+      tracklistLines.push(`  ${padIndex(trackOrdinal)}. ${title}  [MISSING AUDIO]`);
       continue;
     }
 
     const zipPath = `tracks/${fileStem}.mp3`;
     zip.file(zipPath, fs.readFileSync(audio));
     trackCount += 1;
-    tracklistLines.push(`  ${padIndex(trackOrdinal)}. ${title}  → ${zipPath}`);
+    tracklistLines.push(
+      `  ${padIndex(trackOrdinal)}. ${title}${mastered ? ' (master)' : ''}  → ${zipPath}`,
+    );
   }
 
   const coverBytes = readAlbumCoverBytes(albumId);

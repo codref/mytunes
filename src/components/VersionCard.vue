@@ -30,6 +30,10 @@
         <div class="mt-version-caption">
           ${{ generation.costUsd.toFixed(2) }}
           <span v-if="generation.frozen"> · frozen</span>
+          <span v-if="rackStatus === 'clean'"> · mastered</span>
+          <span v-else-if="rackStatus === 'stale' || rackStatus === 'unrendered'">
+            · master pending
+          </span>
           <span v-if="!generation.patternSnapshot"> · legacy</span>
           <span v-else-if="active"> · loaded</span>
         </div>
@@ -99,6 +103,17 @@
           outline
           dense
           color="primary"
+          icon="tune"
+          label="Master"
+          :disable="recalling || forking || exporting"
+          @click="emit('master')"
+        >
+          <q-tooltip>EQ, width, and effects on this stereo mix</q-tooltip>
+        </q-btn>
+        <q-btn
+          outline
+          dense
+          color="primary"
           icon="call_split"
           label="Fork"
           :loading="forking"
@@ -147,6 +162,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
+import { masterStatus } from '@/models/masterRack';
 import type { GenerationRecord } from '@/models/generation';
 
 const props = defineProps<{
@@ -170,6 +186,7 @@ const emit = defineEmits<{
   fork: [];
   'export-tune': [];
   'export-video': [];
+  master: [];
   'update:notes': [text: string];
   'drag-start': [generationId: string];
   'drag-end': [];
@@ -188,6 +205,7 @@ watch(
 );
 
 const busy = computed(() => props.recalling || props.forking);
+const rackStatus = computed(() => masterStatus(props.generation.master));
 const notesPreview = computed(() => {
   const text = draft.value.trim();
   if (!text) return '';
